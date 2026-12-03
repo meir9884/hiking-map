@@ -22,7 +22,7 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; font-family: "Heebo", system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
-#map { position: absolute; inset: 0; }
+#map { position: absolute; inset: 0; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
 .glass { background: var(--surface); backdrop-filter: blur(16px) saturate(1.4); -webkit-backdrop-filter: blur(16px) saturate(1.4);
@@ -47,7 +47,7 @@ button { cursor: pointer; }
 
 /* ---------- layers popover ---------- */
 .layers { position: absolute; z-index: 4; top: calc(64px + env(safe-area-inset-top)); right: 12px; width: min(300px, calc(100% - 24px));
-          border-radius: 16px; padding: 16px; display: none; }
+          border-radius: 16px; padding: 16px; display: none; max-height: calc(100% - 90px - env(safe-area-inset-top)); overflow-y: auto; }
 .layers.open { display: block; animation: pop .16s ease-out; }
 @keyframes pop { from { opacity: 0; transform: translateY(-4px); } }
 .layers h3 { margin: 0 0 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
@@ -183,22 +183,24 @@ button { cursor: pointer; }
   <section>
     <h3>מפת בסיס</h3>
     <div class="seg" data-key="base">
-      <button data-v="vector" aria-pressed="true">שטח</button>
-      <button data-v="ihm" aria-pressed="false">שבילים</button>
+      <button data-v="outdoor" aria-pressed="true">מפורטת</button>
+      <button data-v="vector" aria-pressed="false">פשוטה</button>
+      <button data-v="ihm" aria-pressed="false">IHM</button>
       <button data-v="otm" aria-pressed="false">טופו</button>
     </div>
   </section>
   <section>
     <h3>אגני ניקוז</h3>
     <div class="seg" data-key="basins">
-      <button data-v="" aria-pressed="false">כבוי</button>
-      <button data-v="main" aria-pressed="true">ראשיים</button>
+      <button data-v="" aria-pressed="true">כבוי</button>
+      <button data-v="main" aria-pressed="false">ראשיים</button>
       <button data-v="sub" aria-pressed="false">מפורטים</button>
     </div>
   </section>
   <section>
-    <label class="row">שבילים מסומנים<input type="checkbox" class="sw" id="trails" checked></label>
+    <label class="row">שבילים מסומנים (סמ״ש)<input type="checkbox" class="sw" id="trails" checked></label>
     <div class="legend" aria-hidden="true"><span><i style="background:#dc2626"></i>אדום</span><span><i style="background:#2563eb"></i>כחול</span><span><i style="background:#16a34a"></i>ירוק</span><span><i style="background:#111827"></i>שחור</span><span><i style="background:repeating-linear-gradient(90deg,#f97316 0 4px,#2563eb 4px 8px)"></i>שביל ישראל</span></div>
+    <label class="row" id="row-paths">שבילים לא מסומנים ודרכי עפר<input type="checkbox" class="sw" id="paths" checked></label>
     <label class="row">מכ״ם גשם חי<input type="checkbox" class="sw" id="radar"></label>
     <label class="row">שמורות ושטחי אש<input type="checkbox" class="sw" id="zones" checked></label>
     <label class="row">נחלים<input type="checkbox" class="sw" id="streams" checked></label>
@@ -264,7 +266,8 @@ const RASTERS = {
   otm: { tiles: ["https://a.tile.opentopomap.org/{z}/{x}/{y}.png", "https://b.tile.opentopomap.org/{z}/{x}/{y}.png"], maxzoom: 17, attribution: '© <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)' },
 };
 const LEVELS = ["main", "sub"];
-const state = { base: "vector", basins: "main" };
+const state = { base: "outdoor", basins: "" };
+const isVec = () => state.base === "vector" || state.base === "outdoor";
 const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString("he-IL");
 const emptyFC = () => ({ type: "FeatureCollection", features: [] });
@@ -338,7 +341,7 @@ map.on("style.load", () => {
   map.addSource("dem", { type: "raster-dem", encoding: "terrarium", tiles: [demSource.sharedDemProtocolUrl], tileSize: 256, maxzoom: 13 });
   map.addLayer({ id: "hillshade", type: "hillshade", source: "dem", paint: { "hillshade-exaggeration": 0.5, "hillshade-shadow-color": "#5a5242", "hillshade-highlight-color": "#fffbe8", "hillshade-accent-color": "#5a5242" } }, firstRoad);
   map.addSource("contour-src", { type: "vector", maxzoom: 15, tiles: [demSource.contourProtocolUrl({ multiplier: 1,
-    thresholds: { 10: [100, 500], 11: [50, 250], 12: [20, 100], 13: [10, 50], 14: [10, 50], 15: [5, 25] }, elevationKey: "ele", levelKey: "level", contourLayer: "contours" })] });
+    thresholds: { 10: [100, 500], 11: [50, 250], 12: [20, 100], 13: [10, 100], 14: [10, 100], 15: [10, 50] }, elevationKey: "ele", levelKey: "level", contourLayer: "contours" })] });
   map.addLayer({ id: "contours", type: "line", source: "contour-src", "source-layer": "contours", paint: { "line-color": "rgba(110,100,80,.45)", "line-width": ["match", ["get", "level"], 1, 0.9, 0.45] } }, firstSymbol);
   map.addLayer({ id: "contour-labels", type: "symbol", source: "contour-src", "source-layer": "contours", filter: [">", ["get", "level"], 0],
     layout: { "symbol-placement": "line", "text-size": 10.5, "text-field": ["number-format", ["get", "ele"], {}], "text-font": ["Noto Sans Regular"], "symbol-spacing": 350 },
@@ -373,6 +376,14 @@ map.on("style.load", () => {
   map.addLayer({ id: "streams-label", type: "symbol", source: "streams", minzoom: 10,
     layout: { "symbol-placement": "line", "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": ["interpolate", ["linear"], ["zoom"], 10, 11, 14, 13], "symbol-spacing": 400, "text-max-angle": 30 },
     paint: { "text-color": "#1f6fb8", "text-halo-color": "rgba(255,255,255,.9)", "text-halo-width": 1.6 } });
+
+  // unmarked footpaths (dashed black) and dirt tracks (double dashed), like a printed hiking map
+  map.addLayer({ id: "paths-track", type: "line", source: "openmaptiles", "source-layer": "transportation", minzoom: 11, filter: ["==", ["get", "class"], "track"],
+    layout: { "line-join": "round" },
+    paint: { "line-color": "#5f5a48", "line-opacity": 0.8, "line-width": ["interpolate", ["linear"], ["zoom"], 11, 0.5, 16, 1.1], "line-gap-width": ["interpolate", ["linear"], ["zoom"], 11, 0.8, 16, 2.6], "line-dasharray": [5, 2] } }, firstSymbol);
+  map.addLayer({ id: "paths-foot", type: "line", source: "openmaptiles", "source-layer": "transportation", minzoom: 12, filter: ["==", ["get", "class"], "path"],
+    layout: { "line-join": "round" },
+    paint: { "line-color": "#24221c", "line-opacity": 0.8, "line-width": ["interpolate", ["linear"], ["zoom"], 12, 0.7, 16, 1.6], "line-dasharray": [2.4, 1.6] } }, firstSymbol);
 
   // protected areas & firing zones (OSM, unofficial)
   map.addSource("zones", { type: "geojson", data: emptyFC(), attribution: "שמורות ושטחי אש: OpenStreetMap (לא רשמי)" });
@@ -412,7 +423,8 @@ map.on("style.load", () => {
   map.addLayer({ id: "pois", type: "symbol", source: "pois", minzoom: 10,
     layout: { "icon-image": ["concat", "poi-", ["get", "c"]], "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.75, 14, 1],
               "symbol-sort-key": ["get", "rank"], "icon-allow-overlap": false,
-              "text-field": ["step", ["zoom"], "", 12.5, ["get", "name"]], "text-font": ["Noto Sans Regular"], "text-size": 11,
+              "text-field": ["step", ["zoom"], "", 12.5, ["case", ["all", ["==", ["get", "c"], "peak"], ["has", "ele"]],
+                ["concat", ["coalesce", ["get", "name"], ""], "\n", ["to-string", ["round", ["get", "ele"]]], "m"], ["coalesce", ["get", "name"], ""]]], "text-font": ["Noto Sans Regular"], "text-size": 11,
               "text-anchor": "top", "text-offset": [0, 1.1], "text-optional": true, "text-max-width": 8 },
     paint: { "text-color": "#374151", "text-halo-color": "rgba(255,255,255,.95)", "text-halo-width": 1.5 } });
   for (const l of ["pois", "trails-hit"]) {
@@ -493,7 +505,8 @@ function clearSel() {
   for (const id of selected.ids) map.setFeatureState({ source: "b-" + selected.lvl, id }, { up: false, sel: false });
   selected = { lvl: null, ids: [] };
   highlightStream(null);
-  if (typeof highlightTrail === "function") highlightTrail(null);
+  highlightTrail(null);
+  pin?.remove(); pin = null;
 }
 
 // ================= card =================
@@ -876,9 +889,36 @@ document.addEventListener("click", e => { if (!e.target.closest(".search")) $("r
 
 // ================= layers panel =================
 function setVis(id, on) { if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none"); }
+// "מפורטת": the vector map restyled like a printed hiking map (strong relief, pale ground, dashed paths)
+const LOOK = [
+  ["background", "background-color", "#efedd9"],
+  ["park", "fill-opacity", 0.1], ["park_outline", "line-opacity", 0],
+  ["landcover_wood", "fill-opacity", 0.3], ["landcover_grass", "fill-opacity", 0.15], ["landcover_sand", "fill-opacity", 0],
+  ["landuse_residential", "fill-opacity", 0.3],
+  ["hillshade", "hillshade-exaggeration", 0.85], ["hillshade", "hillshade-shadow-color", "#36331f"],
+  ["hillshade", "hillshade-highlight-color", "#fffff6"], ["hillshade", "hillshade-accent-color", "#4d4733"],
+  ["contours", "line-color", "rgba(112,98,72,.55)"],
+  ["streams-line", "line-color", "#5aa7e8"], ["streams-line", "line-width", ["interpolate", ["linear"], ["zoom"], 7, 0.5, 11, 0.8, 15, 1.4]],
+];
+const OUT_HIDE = ["road_path_pedestrian", "road_service_track", "road_service_track_casing", "tunnel_path_pedestrian", "bridge_path_pedestrian", "bridge_path_pedestrian_casing", "highway-name-path"];
+const lookOrig = {};
+let lookOn = null;
+function applyLook(on) {
+  if (on === lookOn || !map.getLayer("hillshade")) return;
+  lookOn = on;
+  for (const [id, prop, v] of LOOK) {
+    if (!map.getLayer(id)) continue;
+    const k = id + "|" + prop;
+    if (!(k in lookOrig)) lookOrig[k] = map.getPaintProperty(id, prop);
+    map.setPaintProperty(id, prop, on ? v : lookOrig[k]);
+  }
+}
 function applyLayers() {
-  const vec = state.base === "vector";
-  for (const id of vectorLayerIds) setVis(id, vec);
+  const vec = isVec(), out = state.base === "outdoor";
+  applyLook(out);
+  for (const id of vectorLayerIds) setVis(id, vec && !(out && OUT_HIDE.includes(id)));
+  for (const id of ["paths-track", "paths-foot"]) setVis(id, vec && $("paths").checked);
+  $("row-paths").classList.toggle("off", !vec);
   setVis("r-ihm", state.base === "ihm"); setVis("r-otm", state.base === "otm");
   setVis("hillshade", vec && $("hillshade").checked);
   setVis("contours", vec && $("contours").checked); setVis("contour-labels", vec && $("contours").checked);
@@ -892,6 +932,19 @@ function applyLayers() {
   for (const l of LEVELS) for (const s of ["-fill", "-line", "-label"]) setVis(`b-${l}${s}`, l === state.basins);
   ensureBasins(state.basins);
   if (selected.lvl && selected.lvl !== state.basins) closeCard();
+  saveLayers();
+}
+// remember the chosen layers between visits (radar always starts off)
+const SWITCHES = ["streams", "pois", "grid", "contours", "hillshade", "trails", "zones", "paths"];
+function saveLayers() { store.set("hf_layers", { base: state.base, basins: state.basins, sw: Object.fromEntries(SWITCHES.map(id => [id, $(id).checked])) }); }
+{
+  const saved = store.get("hf_layers");
+  if (saved) {
+    if (["outdoor", "vector", "ihm", "otm"].includes(saved.base)) state.base = saved.base;
+    if (["", "main", "sub"].includes(saved.basins)) state.basins = saved.basins;
+    for (const id of SWITCHES) if (typeof saved.sw?.[id] === "boolean") $(id).checked = saved.sw[id];
+    for (const key of ["base", "basins"]) document.querySelectorAll(`.layers .seg[data-key="${key}"] button`).forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === state[key])));
+  }
 }
 function setSeg(key, v) {
   const seg = document.querySelector(`.layers .seg[data-key="${key}"]`);
@@ -899,7 +952,7 @@ function setSeg(key, v) {
   state[key] = v; applyLayers();
 }
 document.querySelectorAll(".layers .seg").forEach(seg => seg.addEventListener("click", e => { const b = e.target.closest("button"); if (b) setSeg(seg.dataset.key, b.dataset.v); }));
-["streams", "pois", "grid", "contours", "hillshade", "trails", "zones", "radar"].forEach(id => $(id).addEventListener("change", applyLayers));
+["streams", "pois", "grid", "contours", "hillshade", "trails", "zones", "radar", "paths"].forEach(id => $(id).addEventListener("change", applyLayers));
 function toggleLayers(force) {
   const open = force ?? !$("layers").classList.contains("open");
   $("layers").classList.toggle("open", open);
@@ -909,8 +962,25 @@ function toggleLayers(force) {
 $("layers-btn").addEventListener("click", () => toggleLayers());
 document.addEventListener("keydown", e => { if (e.key === "Escape" && document.activeElement !== $("q")) { closeCard(); toggleLayers(false); } });
 
-// ================= map clicks: POI › stream › basin › point =================
+// ================= taps: POI › trail › stream › basin. Long-press (or right-click) = forecast & coordinates =================
+let lp = null, lpFired = false, pin = null, tapHints = 0;
+function dropPin(ll) { pin?.remove(); pin = new maplibregl.Marker({ color: "#0b6bcb", scale: 0.8 }).setLngLat(ll).addTo(map); }
+function pressPoint(ll) { lpFired = true; toggleLayers(false); selectPoint(ll); dropPin(ll); setTab("wx"); }
+function lpCancel() { if (lp) { clearTimeout(lp.t); lp = null; } }
+function lpStart(e) {
+  lpCancel();
+  if ((e.originalEvent.touches?.length || 1) > 1) return;
+  const ll = e.lngLat;
+  lp = { x: e.point.x, y: e.point.y, t: setTimeout(() => { lp = null; navigator.vibrate?.(15); pressPoint(ll); }, 550) };
+}
+function lpMove(e) { if (lp && Math.hypot(e.point.x - lp.x, e.point.y - lp.y) > 10) lpCancel(); }
+map.on("touchstart", lpStart); map.on("touchmove", lpMove); map.on("touchend", lpCancel); map.on("touchcancel", lpCancel);
+map.on("mousedown", e => { if (e.originalEvent.button === 0) lpStart(e); }); map.on("mousemove", lpMove); map.on("mouseup", lpCancel);
+for (const ev of ["dragstart", "zoomstart", "rotatestart", "pitchstart"]) map.on(ev, lpCancel);
+map.on("contextmenu", e => { e.originalEvent.preventDefault(); lpCancel(); if (!lpFired) pressPoint(e.lngLat); setTimeout(() => lpFired = false, 400); });
+
 map.on("click", e => {
+  if (lpFired) { lpFired = false; return; }
   if ($("layers").classList.contains("open")) { toggleLayers(false); return; }
   const q = (layers) => map.queryRenderedFeatures(e.point, { layers: layers.filter(l => map.getLayer(l) && map.getLayoutProperty(l, "visibility") !== "none") });
   const poi = q(["pois"])[0];
@@ -921,7 +991,9 @@ map.on("click", e => {
   if (str) return selectStream(str.properties, e.lngLat);
   const b = state.basins && q([`b-${state.basins}-fill`])[0];
   if (b) return selectBasin(state.basins, b.properties.id, e.lngLat);
-  selectPoint(e.lngLat);
+  // empty spot: close an open card; the first few times, remind how to get the forecast
+  if (current) return closeCard();
+  if (tapHints++ < 2) { const h = $("hint"); h.textContent = "לחיצה ארוכה על המפה: תחזית ונ״צ לנקודה"; h.classList.add("show"); setTimeout(hideHint, 2600); }
 });
 
 // ================= live rain radar (RainViewer, last 2 hours, 10-minute frames) =================
@@ -1130,13 +1202,13 @@ $("layers-btn").addEventListener("click", () => { if ($("layers").classList.cont
 
 // ================= hint & coordinates =================
 function hideHint() { if (!$("hint").classList.contains("err")) $("hint").classList.remove("show"); }
-$("hint").textContent = "לחצו על אגן, נחל או נקודה לפרטים ותחזית";
+$("hint").textContent = "לחיצה על שביל, נחל או נקודה: פרטים · לחיצה ארוכה: תחזית ונ״צ";
 $("hint").classList.add("show");
 setTimeout(hideHint, 6000);
 function showCoords(ll) { const [x, y] = toITM.forward([ll.lng, ll.lat]); $("coords").textContent = `ITM ${Math.round(x)} · ${Math.round(y)}  |  ${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}`; }
 map.on("mousemove", e => showCoords(e.lngLat));
 map.on("move", () => { if (!matchMedia("(hover: hover)").matches) showCoords(map.getCenter()); });
-map.on("load", () => showCoords(map.getCenter()));
+map.on("load", () => { showCoords(map.getCenter()); document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"); });
 }
 </script>
 </body>
