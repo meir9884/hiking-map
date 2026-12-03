@@ -114,8 +114,10 @@ button { cursor: pointer; }
 .znote.show { display: block; }
 .znote.mil { background: #fdecec; color: #991b1b; }
 .znote.nr { background: #eaf7ee; color: #166534; }
-.ctools { display: flex; gap: 6px; margin-top: 8px; }
-.chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 4px 10px; font-size: 12px; color: var(--ink); }
+.ctools { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+.chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 11px; font-size: 12px; font-weight: 500; color: var(--ink); text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
+.chip.waze { background: #33ccff; border-color: #33ccff; color: #0b2540; }
+.chip.go { background: var(--ink); border-color: var(--ink); color: #fff; }
 .chip:active { background: var(--water-soft); }
 
 /* layers: buttons */
@@ -174,6 +176,9 @@ button { cursor: pointer; }
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
     <ul class="results glass" id="results"></ul>
   </div>
+  <button class="icon-btn glass" id="trip-btn" title="נסיעה משותפת" aria-label="נסיעה משותפת">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17v2M17.5 17v2M4 13l1.6-4.6A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.4L20 13v4H4z"/><circle cx="8" cy="14" r=".9" fill="currentColor"/><circle cx="16" cy="14" r=".9" fill="currentColor"/></svg>
+  </button>
   <button class="icon-btn glass" id="layers-btn" aria-expanded="false" aria-controls="layers" title="שכבות">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/><path d="m2 18 10 5 10-5" opacity=".5"/></svg>
   </button>
@@ -201,6 +206,7 @@ button { cursor: pointer; }
     <label class="row">שבילים מסומנים (סמ״ש)<input type="checkbox" class="sw" id="trails" checked></label>
     <div class="legend" aria-hidden="true"><span><i style="background:#dc2626"></i>אדום</span><span><i style="background:#2563eb"></i>כחול</span><span><i style="background:#16a34a"></i>ירוק</span><span><i style="background:#111827"></i>שחור</span><span><i style="background:repeating-linear-gradient(90deg,#f97316 0 4px,#2563eb 4px 8px)"></i>שביל ישראל</span></div>
     <label class="row" id="row-paths">שבילים לא מסומנים ודרכי עפר<input type="checkbox" class="sw" id="paths" checked></label>
+    <label class="row">חניונים ונקודות מפגש<input type="checkbox" class="sw" id="meet" checked></label>
     <label class="row">מכ״ם גשם חי<input type="checkbox" class="sw" id="radar"></label>
     <label class="row">שמורות ושטחי אש<input type="checkbox" class="sw" id="zones" checked></label>
     <label class="row">נחלים<input type="checkbox" class="sw" id="streams" checked></label>
@@ -229,7 +235,13 @@ button { cursor: pointer; }
     <div class="alt" id="c-alt"></div>
     <div class="meta" id="c-meta"></div>
     <div class="znote" id="c-zone"></div>
-    <div class="ctools"><button class="chip" id="c-copy">העתקת נ״צ</button><button class="chip" id="c-share">שיתוף מיקום</button></div>
+    <div class="ctools">
+      <a class="chip waze" id="c-waze" target="_blank" rel="noopener">Waze</a>
+      <a class="chip" id="c-gmaps" target="_blank" rel="noopener">Google Maps</a>
+      <button class="chip" id="c-copy">העתקת נ״צ</button>
+      <button class="chip" id="c-share">שיתוף</button>
+      <button class="chip go" id="c-trip">נסיעה משותפת לכאן</button>
+    </div>
     <button class="close" id="c-close" aria-label="סגירה"><svg viewBox="0 0 14 14" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l10 10M12 2 2 12"/></svg></button>
   </header>
   <div class="seg" id="c-tabs">
@@ -417,6 +429,26 @@ map.on("style.load", () => {
     map.addLayer({ id: id + "-line", type: "line", source: id, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": col, "line-width": 3.5 } });
   }
 
+  // meeting points (a curated list of fuel stations, junctions and car parks) + car parks from the vector tiles
+  for (const [k, col, txt] of [["meet", "#0f766e", "P"], ["park", "#1d4ed8", "P"]]) {
+    const R = 2, S = k === "meet" ? 24 : 18, cv = document.createElement("canvas"); cv.width = cv.height = S * R;
+    const g = cv.getContext("2d"); g.scale(R, R);
+    g.beginPath(); g.roundRect(1.5, 1.5, S - 3, S - 3, k === "meet" ? 7 : 4); g.fillStyle = col; g.fill(); g.lineWidth = 1.5; g.strokeStyle = "#fff"; g.stroke();
+    g.fillStyle = "#fff"; g.font = `700 ${S * 0.58}px system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(txt, S / 2, S / 2 + 1);
+    if (k === "meet") { g.beginPath(); g.arc(S - 5, 5, 3.2, 0, 7); g.fillStyle = "#facc15"; g.fill(); }
+    map.addImage("ic-" + k, g.getImageData(0, 0, S * R, S * R), { pixelRatio: R });
+  }
+  map.addLayer({ id: "parking", type: "symbol", source: "openmaptiles", "source-layer": "poi", minzoom: 13, filter: ["==", ["get", "class"], "parking"],
+    layout: { "icon-image": "ic-park", "icon-size": ["interpolate", ["linear"], ["zoom"], 13, 0.75, 16, 1], "text-field": ["step", ["zoom"], "", 15, ["coalesce", ["get", "name:he"], ["get", "name"], ""]],
+              "text-font": ["Noto Sans Regular"], "text-size": 10.5, "text-anchor": "top", "text-offset": [0, 0.9], "text-optional": true },
+    paint: { "text-color": "#1d4ed8", "text-halo-color": "#fff", "text-halo-width": 1.4 } });
+  map.addSource("meet", { type: "geojson", data: emptyFC() });
+  map.addLayer({ id: "meet", type: "symbol", source: "meet", minzoom: 7,
+    layout: { "icon-image": "ic-meet", "icon-allow-overlap": true, "icon-size": ["interpolate", ["linear"], ["zoom"], 7, 0.7, 12, 1],
+              "text-field": ["step", ["zoom"], "", 10, ["get", "name"]], "text-font": ["Noto Sans Bold"], "text-size": 11, "text-anchor": "top", "text-offset": [0, 1], "text-optional": true, "text-max-width": 9 },
+    paint: { "text-color": "#0f766e", "text-halo-color": "rgba(255,255,255,.95)", "text-halo-width": 1.6 } });
+  loadData("meet").then(fc => map.getSource("meet").setData(fc), () => {});
+
   // points of interest
   addPoiIcons();
   map.addSource("pois", { type: "geojson", data: emptyFC() });
@@ -427,7 +459,7 @@ map.on("style.load", () => {
                 ["concat", ["coalesce", ["get", "name"], ""], "\n", ["to-string", ["round", ["get", "ele"]]], "m"], ["coalesce", ["get", "name"], ""]]], "text-font": ["Noto Sans Regular"], "text-size": 11,
               "text-anchor": "top", "text-offset": [0, 1.1], "text-optional": true, "text-max-width": 8 },
     paint: { "text-color": "#374151", "text-halo-color": "rgba(255,255,255,.95)", "text-halo-width": 1.5 } });
-  for (const l of ["pois", "trails-hit"]) {
+  for (const l of ["pois", "trails-hit", "meet", "parking"]) {
     map.on("mouseenter", l, () => map.getCanvas().style.cursor = "pointer");
     map.on("mouseleave", l, () => map.getCanvas().style.cursor = "");
   }
@@ -511,8 +543,11 @@ function clearSel() {
 
 // ================= card =================
 const DEST = { "ים המלח": "מתנקז לים המלח", "הים התיכון": "מתנקז לים התיכון", "מפרץ אילת": "מתנקז למפרץ אילת", "ממשיך מחוץ לאזור המפה": "ממשיך מחוץ לאזור המפה" };
+const wazeUrl = ll => `https://waze.com/ul?ll=${ll.lat.toFixed(6)},${ll.lng.toFixed(6)}&navigate=yes`;
+const gmapsUrl = ll => `https://www.google.com/maps/dir/?api=1&destination=${ll.lat.toFixed(6)},${ll.lng.toFixed(6)}`;
 function openCard({ kind, name, en, ar, meta, list, ll }) {
-  current = { ll, list };
+  current = { ll, list, name };
+  if (ll) { $("c-waze").href = wazeUrl(ll); $("c-gmaps").href = gmapsUrl(ll); }
   $("c-kind").textContent = kind;
   $("c-name").textContent = name;
   const alt = $("c-alt"); alt.replaceChildren();
@@ -565,12 +600,13 @@ function zonesAt(ll) {
 function locText() {
   const ll = current?.ll; if (!ll) return "";
   const [x, y] = toITM.forward([ll.lng, ll.lat]);
-  return `${$("c-name").textContent}\nITM ${Math.round(x)} / ${Math.round(y)}\n${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}\nhttps://www.google.com/maps?q=${ll.lat.toFixed(5)},${ll.lng.toFixed(5)}`;
+  return `${$("c-name").textContent}\nITM ${Math.round(x)} / ${Math.round(y)}\n${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}\nWaze: ${wazeUrl(ll)}\nGoogle Maps: ${gmapsUrl(ll)}`;
 }
 function flash(btn, txt) { const o = btn.textContent; btn.textContent = txt; setTimeout(() => btn.textContent = o, 1400); }
 $("c-copy").addEventListener("click", async e => {
   try { await navigator.clipboard.writeText(locText()); flash(e.target, "הועתק"); } catch { flash(e.target, "ההעתקה נכשלה"); }
 });
+$("c-trip").addEventListener("click", () => { if (current?.ll) window.HFPlanner?.open({ dest: { name: current.name, lat: +current.ll.lat.toFixed(6), lng: +current.ll.lng.toFixed(6) } }); });
 $("c-share").addEventListener("click", async e => {
   const text = locText();
   if (navigator.share) { try { await navigator.share({ title: $("c-name").textContent, text }); } catch {} return; }
@@ -634,6 +670,10 @@ function selectPoi(p, ll) {
   const c = POI[p.c] || POI.attraction, bits = [c.he];
   if (p.ele) bits.push(`${fmt(p.ele)} מ׳`);
   openCard({ kind: c.he, name: p.name || c.he, en: p.en, ar: p.ar, meta: p.ele ? `גובה ${fmt(p.ele)} מ׳` : "", ll });
+}
+function selectPlace(kind, name, addr, c) {
+  clearSel();
+  openCard({ kind, name, meta: addr || "", ll: { lng: c[0], lat: c[1] } });
 }
 let trailSel = -1;
 function highlightTrail(id) { trailSel = id ?? -1; if (map.getLayer("trails-hl")) map.setFilter("trails-hl", ["==", ["get", "id"], trailSel]); }
@@ -819,6 +859,7 @@ async function buildIndex() {
   const [st, bm, po, tr] = await Promise.all(["streams", "basins_main", "pois", "trails"].map(n => loadData(n).catch(() => emptyFC())));
   for (const f of bm.features) out.push({ t: "basin", label: "אגן ניקוז", f });
   for (const f of st.features) out.push({ t: "stream", label: "נחל", f });
+  for (const f of (HF_DATA.meet || (await loadData("meet").catch(() => emptyFC()))).features) out.push({ t: "meet", label: "נקודת מפגש", f });
   for (const f of tr.features) if (f.properties.name || f.properties.en) out.push({ t: "trail", label: f.properties.int ? "שביל ישראל" : "שביל " + (f.properties.cn || "מסומן"), f });
   for (const f of po.features) if (f.properties.name || f.properties.en) out.push({ t: "poi", label: (POI[f.properties.c] || POI.attraction).he, f });
   for (const o of out) { const p = o.f.properties; o.keys = [p.name, p.en].filter(Boolean).map(norm); }
@@ -834,7 +875,7 @@ async function search(q) {
   for (const o of idx) {
     let score = 0;
     for (const k of o.keys) score = Math.max(score, k === n ? 4 : k.startsWith(n) || strip(k).startsWith(n) ? 3 : k.includes(" " + n) ? 2 : k.includes(n) ? 1 : 0);
-    if (score) hits.push([score + (o.t === "basin" ? 0.3 : o.t === "stream" ? 0.2 : o.t === "trail" ? 0.1 : 0), o]);
+    if (score) hits.push([score + (o.t === "meet" ? 0.25 : 0) + (o.t === "basin" ? 0.3 : o.t === "stream" ? 0.2 : o.t === "trail" ? 0.1 : 0), o]);
   }
   const seen = new Set();
   hits = hits.sort((a, b) => b[0] - a[0]).map(h => h[1]).filter(o => { const k = o.label + "|" + (o.f.properties.name || o.f.properties.en); return !seen.has(k) && seen.add(k); }).slice(0, 8);
@@ -858,6 +899,9 @@ function choose(i) {
   if (o.t === "poi") {
     map.flyTo({ center: g.coordinates, zoom: Math.max(map.getZoom(), 14), duration: 800 });
     selectPoi(p, { lng: g.coordinates[0], lat: g.coordinates[1] });
+  } else if (o.t === "meet") {
+    map.flyTo({ center: g.coordinates, zoom: Math.max(map.getZoom(), 14), duration: 800 });
+    selectPlace("נקודת מפגש וחניה", p.name, p.addr, g.coordinates);
   } else if (o.t === "trail") {
     fitTo(g);
     const l = g.type === "LineString" ? g.coordinates : g.coordinates[0], c = l[Math.floor(l.length / 2)];
@@ -925,6 +969,7 @@ function applyLayers() {
   $("row-contours").classList.toggle("off", !vec); $("row-hillshade").classList.toggle("off", !vec);
   for (const id of ["streams-line", "streams-hit", "streams-label"]) setVis(id, $("streams").checked);
   setVis("pois", $("pois").checked);
+  setVis("meet", $("meet").checked); setVis("parking", vec && $("meet").checked);
   for (const id of ["trails-casing", "trails-line", "trails-int", "trails-hl", "trails-hit", "trails-label"]) setVis(id, $("trails").checked);
   for (const id of ["zones-fill", "zones-line", "zones-label"]) setVis(id, $("zones").checked);
   radarToggle($("radar").checked);
@@ -935,7 +980,7 @@ function applyLayers() {
   saveLayers();
 }
 // remember the chosen layers between visits (radar always starts off)
-const SWITCHES = ["streams", "pois", "grid", "contours", "hillshade", "trails", "zones", "paths"];
+const SWITCHES = ["streams", "pois", "grid", "contours", "hillshade", "trails", "zones", "paths", "meet"];
 function saveLayers() { store.set("hf_layers", { base: state.base, basins: state.basins, sw: Object.fromEntries(SWITCHES.map(id => [id, $(id).checked])) }); }
 {
   const saved = store.get("hf_layers");
@@ -952,7 +997,7 @@ function setSeg(key, v) {
   state[key] = v; applyLayers();
 }
 document.querySelectorAll(".layers .seg").forEach(seg => seg.addEventListener("click", e => { const b = e.target.closest("button"); if (b) setSeg(seg.dataset.key, b.dataset.v); }));
-["streams", "pois", "grid", "contours", "hillshade", "trails", "zones", "radar", "paths"].forEach(id => $(id).addEventListener("change", applyLayers));
+["streams", "pois", "grid", "contours", "hillshade", "trails", "zones", "radar", "paths", "meet"].forEach(id => $(id).addEventListener("change", applyLayers));
 function toggleLayers(force) {
   const open = force ?? !$("layers").classList.contains("open");
   $("layers").classList.toggle("open", open);
@@ -981,8 +1026,13 @@ map.on("contextmenu", e => { e.originalEvent.preventDefault(); lpCancel(); if (!
 
 map.on("click", e => {
   if (lpFired) { lpFired = false; return; }
+  if (window.HFPlanner?.mapPick?.(e.lngLat)) return;
   if ($("layers").classList.contains("open")) { toggleLayers(false); return; }
   const q = (layers) => map.queryRenderedFeatures(e.point, { layers: layers.filter(l => map.getLayer(l) && map.getLayoutProperty(l, "visibility") !== "none") });
+  const mt = q(["meet"])[0];
+  if (mt) return selectPlace("נקודת מפגש וחניה", mt.properties.name, mt.properties.addr, mt.geometry.coordinates);
+  const pk = q(["parking"])[0];
+  if (pk) return selectPlace("חניה", pk.properties["name:he"] || pk.properties.name || "חניה", "", pk.geometry.coordinates);
   const poi = q(["pois"])[0];
   if (poi) return selectPoi(poi.properties, { lng: poi.geometry.coordinates[0], lat: poi.geometry.coordinates[1] });
   const tr = q(["trails-hit"])[0];
@@ -1209,7 +1259,13 @@ function showCoords(ll) { const [x, y] = toITM.forward([ll.lng, ll.lat]); $("coo
 map.on("mousemove", e => showCoords(e.lngLat));
 map.on("move", () => { if (!matchMedia("(hover: hover)").matches) showCoords(map.getCenter()); });
 map.on("load", () => { showCoords(map.getCenter()); document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"); });
+
+// small API for the trip planner (planner.js)
+window.HF = { map, store, loadData, fitTo, closeCard, toggleLayers, alertHint, wazeUrl, gmapsUrl, norm, emptyFC,
+  hint(msg, ms = 3000) { const h = $("hint"); h.classList.remove("err"); h.textContent = msg; h.classList.add("show"); if (ms) setTimeout(hideHint, ms); },
+  hideHint };
 }
 </script>
+<script src="planner.js"></script>
 </body>
 </html>
