@@ -1,0 +1,23 @@
+name: IMS forecast
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: ims
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and convert
+        run: |
+          curl -sf -m 120 -o /tmp/w.xml https://ims.gov.il/sites/default/files/ims_data/xml_files/isr_cities_1week_6hr_forecast.xml
+          python3 tools/ims.py /tmp/w.xml data/ims.json
+      - name: Commit
+        run: |
+          git config user.name "ims-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/ims.json
+          git diff --cached --quiet || (git commit -m "IMS forecast update" && git push)
