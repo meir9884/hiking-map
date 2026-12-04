@@ -58,6 +58,9 @@ button { cursor: pointer; }
 .row { display: flex; align-items: center; justify-content: space-between; padding: 6px 0; font-size: 14px; cursor: pointer; }
 .row.off { opacity: .4; pointer-events: none; }
 .off-help { font-size: 12px; color: var(--muted); line-height: 1.5; margin-top: 8px; }
+.more-maps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+.more-maps button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 11px; font-size: 12.5px; color: var(--ink); }
+.more-maps button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
 .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; padding: 4px 0 8px; font-size: 11.5px; color: var(--muted); }
 .legend span { display: flex; align-items: center; gap: 6px; }
 .legend svg { width: 30px; height: 10px; flex: none; }
@@ -207,6 +210,12 @@ button { cursor: pointer; }
     <div class="seg" data-key="base">
       <button data-v="outdoor" aria-pressed="true">טיולים</button>
       <button data-v="roads" aria-pressed="false">כבישים</button>
+    </div>
+    <div class="more-maps" data-key="base" aria-label="מפות נוספות">
+      <span>מפות נוספות:</span>
+      <button data-v="vector" aria-pressed="false">פשוטה</button>
+      <button data-v="ihm" aria-pressed="false">Israel Hiking</button>
+      <button data-v="otm" aria-pressed="false">טופו</button>
     </div>
   </section>
   <section>
@@ -1179,18 +1188,17 @@ function saveLayers() { store.set("hf_layers", { base: state.base, basins: state
 {
   const saved = store.get("hf_layers");
   if (saved) {
-    if (["outdoor", "roads"].includes(saved.base)) state.base = saved.base;
+    if (["outdoor", "roads", "vector", "ihm", "otm"].includes(saved.base)) state.base = saved.base;
     if (["", "main", "sub"].includes(saved.basins)) state.basins = saved.basins;
     for (const id of SWITCHES) if (typeof saved.sw?.[id] === "boolean") $(id).checked = saved.sw[id];
-    for (const key of ["base", "basins"]) document.querySelectorAll(`.layers .seg[data-key="${key}"] button`).forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === state[key])));
+    for (const key of ["base", "basins"]) document.querySelectorAll(`.layers [data-key="${key}"] button`).forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === state[key])));
   }
 }
 function setSeg(key, v) {
-  const seg = document.querySelector(`.layers .seg[data-key="${key}"]`);
-  seg.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === v)));
+  document.querySelectorAll(`.layers [data-key="${key}"] button`).forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === v)));
   state[key] = v; applyLayers();
 }
-document.querySelectorAll(".layers .seg").forEach(seg => seg.addEventListener("click", e => { const b = e.target.closest("button"); if (b) setSeg(seg.dataset.key, b.dataset.v); }));
+document.querySelectorAll(".layers .seg, .layers .more-maps").forEach(seg => seg.addEventListener("click", e => { const b = e.target.closest("button"); if (b) setSeg(seg.dataset.key, b.dataset.v); }));
 ["streams", "pois", "grid", "contours", "hillshade", "trails", "zones", "radar", "paths", "meet"].forEach(id => $(id).addEventListener("change", applyLayers));
 function toggleLayers(force) {
   const open = force ?? !$("layers").classList.contains("open");
@@ -1403,7 +1411,7 @@ function tilesFor(b, z0, z1) {
 }
 // everything besides map tiles that the page needs with no network: data, scripts, fonts for labels, icons
 function offlineExtras() {
-  const urls = ["./", "index.html", "planner.js?v=11", "manifest.webmanifest", "icon.png", "data/ims.json",
+  const urls = ["./", "index.html", "planner.js?v=12", "manifest.webmanifest", "icon.png", "data/ims.json",
     ...["streams", "basins_main", "basins_main_labels", "basins_sub", "basins_sub_labels", "pois", "trails", "zones", "meet", "parking"].map(n => `data/${n}.js`)];
   for (const sc of document.querySelectorAll("script[src], link[rel=stylesheet][href]")) urls.push(sc.src || sc.href);
   const st = map.getStyle(), gl = st?.glyphs;
@@ -1487,6 +1495,6 @@ window.HF = { map, store, loadData, buildIndex, fitTo, closeCard, toggleLayers, 
   hideHint };
 }
 </script>
-<script src="planner.js?v=11"></script>
+<script src="planner.js?v=12"></script>
 </body>
 </html>

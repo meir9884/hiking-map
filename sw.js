@@ -1,7 +1,7 @@
 // Offline support: app shell + data are cached as they are used; map tiles are cached cache-first
 // (the page's "save area" button fills the same tile cache ahead of a trip).
-const SHELL = "hf-shell-v12", TILES = "hf-tiles", DATA = "hf-data";   // DATA and TILES survive app updates
-const PRECACHE = ["./", "index.html", "planner.js?v=11", "manifest.webmanifest", "icon.png"];
+const SHELL = "hf-shell-v13", TILES = "hf-tiles", DATA = "hf-data";   // DATA and TILES survive app updates
+const PRECACHE = ["./", "index.html", "planner.js?v=12", "manifest.webmanifest", "icon.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
@@ -20,10 +20,11 @@ async function cacheFirst(req, name) {
   if (res.ok) (await caches.open(name)).put(req, res.clone());
   return res;
 }
-async function networkFirst(req, name, ms = 0) {
+async function networkFirst(req, name, ms = 0, fresh = false) {
   // fresh copy when online; the saved copy when offline, or when a weak signal takes longer than `ms`
   const saved = () => caches.match(req, { ignoreSearch: true });
-  const net = fetch(req).then(async res => { if (res.ok) (await caches.open(name)).put(req, res.clone()); return res; });
+  // fresh: skip the browser's HTTP cache (GitHub Pages says max-age=600), so a new page never mixes with old files
+  const net = fetch(req, fresh ? { cache: "no-cache" } : undefined).then(async res => { if (res.ok) (await caches.open(name)).put(req, res.clone()); return res; });
   try {
     const first = ms ? await Promise.race([net, new Promise(r => setTimeout(r, ms, "slow"))]) : await net;
     if (first !== "slow") return first;
@@ -46,7 +47,7 @@ self.addEventListener("fetch", e => {
   const u = new URL(req.url);
   if (LIVE_HOSTS.some(h => u.hostname.endsWith(h))) return;                       // forecasts & radar: always live (page keeps its own copy)
   if (u.origin === location.origin) {
-    return e.respondWith(networkFirst(req, u.pathname.includes("/data/") ? DATA : SHELL, 5000));   // page, data, IMS: fresh when online, saved copy offline
+    return e.respondWith(networkFirst(req, u.pathname.includes("/data/") ? DATA : SHELL, 5000, true));   // page, data, IMS: fresh when online, saved copy offline
   }
   if (TILE_HOSTS.some(h => u.hostname.endsWith(h))) {
     // style/tilejson documents change: network first. Tiles, fonts and sprites: cache first.
