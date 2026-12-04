@@ -255,7 +255,7 @@
   }
   async function routeLine(points) {
     try {
-      const r = await fetch(`${OSRM}/route/v1/driving/${points.map(p => p.lng.toFixed(5) + "," + p.lat.toFixed(5)).join(";")}?overview=simplified&geometries=geojson`);
+      const r = await fetch(`${OSRM}/route/v1/driving/${points.map(p => p.lng.toFixed(5) + "," + p.lat.toFixed(5)).join(";")}?overview=full&geometries=geojson`);
       const j = await r.json(); return j.code === "Ok" ? j.routes[0].geometry : null;
     } catch { return null; }
   }
