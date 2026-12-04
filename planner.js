@@ -55,6 +55,8 @@
   .res { margin-top: 14px; }
   .car { border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; background: #fff; border: 1px solid var(--line); border-right: 5px solid var(--c); }
   .car h5 { margin: 0 0 6px; font-size: 14px; display: flex; justify-content: space-between; gap: 8px; }
+  .pdot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-inline-end: 5px; vertical-align: -1px; box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px rgba(0,0,0,.12); }
+  .who .pdot { margin-inline-end: 6px; }
   .car h5 small { font-weight: 500; color: var(--muted); }
   .stop { display: grid; grid-template-columns: 3.2em minmax(0,1fr) auto; gap: 8px; align-items: baseline; padding: 4px 0; font-size: 13px; }
   .stop b { font-variant-numeric: tabular-nums; font-size: 14px; }
@@ -110,6 +112,9 @@
     for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : String(c));
     return e;
   };
+  // every participant has a colour of their own: their line on the map and their dot in the plan
+  const pc = p => COLORS[Math.max(0, plan.people.findIndex(q => q.id === p.id)) % COLORS.length];
+  const dot = p => h("i", { class: "pdot", style: `background:${pc(p)}` });
   const uid = () => Math.random().toString(36).slice(2, 8);
   const pad = n => String(n).padStart(2, "0");
   const hhmm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -324,6 +329,10 @@
       c.end = c.direct || !plan.meet ? r.arrive : r.tTarget;
       if (!v) { continue; }
       ok++; c.geom = v.geom; v.danger?.forEach(x => notes.add(x)); if (v.toll) tolls.push(`הרכב של ${nm(c.d)}`);
+      for (const s of c.seq) if (s.reach) {
+        const w = await safeRoute([s.p.from, s.at]);
+        if (w) { s.reach = w.legs[0] * k; s.geom = w.geom; w.danger?.forEach(x => notes.add(x)); }
+      }
       let t = +c.end;
       for (let i = c.seq.length - 1; i >= 0; i--) { t -= v.legs[i + 1] * k * 1000; c.seq[i].time = new Date(t); t -= PICK_MIN * 60e3; }
       t -= v.legs[0] * k * 1000;
@@ -376,7 +385,7 @@
       const direct = iMeet >= 0 && (d.via === "direct" || (d.via !== "meet" && detour > 45 * 60));
       if (iMeet >= 0 && !direct && !d.via && detour > 20 * 60) tips.push({ txt: `למפגש ב${plan.meet.name} יש ל${d.name || "נהג"} עקיפה של כ-${durTxt(detour)}. אפשר לסמן לו/ה "ישירות ליעד".`, apply: () => { d.via = "direct"; } });
       if (direct && !d.via) tips.push({ txt: `${d.name || "נהג"} נוסע/ת ישירות ליעד: המפגש ב${plan.meet.name} מוסיף לו/ה כ-${durTxt(detour)}.`, apply: () => { d.via = "meet"; }, label: "בכל זאת דרך המפגש" });
-      return { d, color: COLORS[i % COLORS.length], stops: [], seats: Math.max(0, (+d.seats || 4)), direct, iT: direct ? iDest : iT };
+      return { d, color: pc(d), stops: [], seats: Math.max(0, (+d.seats || 4)), direct, iT: direct ? iDest : iT };
     });
     const routeCost = c => { let t = 0, cur = idx.get("from:" + c.d.id); for (const s of c.stops) { t += D(cur, pickIdx(s)) + PICK_MIN * 60; cur = pickIdx(s); } return t + D(cur, c.iT); };
     const bestInsert = (c, p) => {
@@ -408,9 +417,9 @@
             for (const o of opts) {
               const extra = D(hB, o.im) + PICK_MIN * 60 + D(o.im, B.iT) - base;
               const save = soloA - o.reach;                     // driving time of A's car that disappears
-              if (o.m && o.reach > soloA * 0.6) continue;
+              if (o.m && o.reach > Math.min(soloA * 0.6, 30 * 60)) continue;     // nobody drives alone for long just to switch cars
               if (noMerge.has(`${A.d.id}|${B.d.id}|${o.m?.name || ""}`)) continue;
-              if (extra > Math.max(12 * 60, soloA * 0.25) || save < extra + 5 * 60) continue;
+              if (extra > Math.max(12 * 60, Math.min(30 * 60, base * 0.12)) || save < extra + 5 * 60) continue;
               const score = save - extra * 1.5 - o.reach * 0.2 - (o.m?.park === "c" ? 120 : 0);
               if (!best || score > best.score) best = { A, B, ...o, extra, score };
             }
@@ -422,7 +431,7 @@
         const p = { ...A.d, car: false, ride: B.d.id, at: m ? { name: m.name, lat: m.lat, lng: m.lng } : null, _ati: best.im };
         pass = [...pass, p];
         tips.push({ txt: `${A.d.name || "נהג"} מצטרף/ת לרכב של ${B.d.name || "נהג"}` + (m ? ` וחונה ב${m.name}` : " (איסוף מהבית)") +
-          `: רכב אחד פחות על אותה דרך, עקיפה של כ-${durTxt(Math.max(60, extra))} בלבד.`, apply: () => { A.d.solo = true; }, label: "כל אחד ברכב שלו" });
+          `: רכב אחד פחות על אותה דרך, תוספת של כ-${durTxt(Math.max(60, extra))} לנהג.`, apply: () => { A.d.solo = true; }, label: "כל אחד ברכב שלו" });
       }
     }
     // fixed choices first, then cheapest insertion for the rest
@@ -613,13 +622,21 @@
     const T = plan.meet || plan.dest;
     for (const c of r.cars) {
       pt(c.d.from, c.color, nm(c.d));
-      for (const s of c.seq) pt(s.at, c.color, nm(s.p));
+      for (const s of c.seq) {
+        if (s.reach) { pt(s.p.from, pc(s.p), nm(s.p)); pt(s.at, c.color, s.at.name); }
+        else pt(s.at, pc(s.p), nm(s.p));
+      }
     }
     if (plan.meet) pt(plan.meet, "#111827", plan.meet.name);
     pt(plan.dest, "#111827", plan.dest.name);
     map.getSource("trip").setData({ type: "FeatureCollection", features: feats });
     const b = new maplibregl.LngLatBounds(); feats.forEach(f => b.extend(f.geometry.coordinates));
     map.fitBounds(b, { padding: innerWidth > 640 ? { top: 80, bottom: 60, left: 60, right: 430 } : { top: 70, bottom: innerHeight * 0.5, left: 30, right: 30 }, maxZoom: 12, duration: 700 });
+    // each person's own way to the pickup point, in their colour (under the cars' lines)
+    for (const c of r.cars) for (const s of c.seq) if (s.reach) {
+      const g = s.geom ? { type: "LineString", coordinates: s.geom } : await routeLine([s.p.from, s.at]);
+      if (g) { feats.unshift({ type: "Feature", properties: { c: pc(s.p) }, geometry: g }); map.getSource("trip")?.setData({ type: "FeatureCollection", features: feats }); }
+    }
     // road geometry, one car at a time (the public routing server asks for gentle use)
     for (const c of [...r.cars, ...(r.onward ? [{ onward: 1 }] : [])]) {
       const pts = c.onward ? [plan.meet, plan.dest] : [c.d.from, ...c.seq.map(s => s.at), c.direct ? plan.dest : T];
@@ -797,7 +814,7 @@
     // "who am I" → personal card
     const everyone = r.cars.flatMap(c => [c.d, ...c.seq.map(s => s.p)]);
     box.append(h("div", { style: "font-size:12px;color:var(--muted)" }, "מי אני? (לזמן היציאה האישי ולתזכורת)"),
-      h("div", { class: "who" }, ...everyone.map(p => h("button", { type: "button", "aria-pressed": String(me === p.id), onclick: () => { me = me === p.id ? "" : p.id; store.set("hf_me_" + plan.id, me); renderResultBody(); } }, nm(p)))));
+      h("div", { class: "who" }, ...everyone.map(p => h("button", { type: "button", "aria-pressed": String(me === p.id), onclick: () => { me = me === p.id ? "" : p.id; store.set("hf_me_" + plan.id, me); renderResultBody(); } }, dot(p), nm(p)))));
     const pp = me && personPlan(r, me);
     if (pp) {
       const self = pp.role === "pass" && pp.pick?.reach;
@@ -818,9 +835,9 @@
     // cars
     for (const c of r.cars) {
       box.append(h("div", { class: "car", style: `--c:${c.color}` },
-        h("h5", {}, `רכב של ${nm(c.d)}`, h("small", {}, `${c.direct ? "ישירות ליעד · " : ""}${c.seq.length + 1}/${c.seats + 1} · ${durTxt(c.drive)}`)),
+        h("h5", {}, h("span", {}, dot(c.d), `רכב של ${nm(c.d)}`), h("small", {}, `${c.direct ? "ישירות ליעד · " : ""}${c.seq.length + 1}/${c.seats + 1} · ${durTxt(c.drive)}`)),
         h("div", { class: "stop" }, h("b", {}, hhmm(c.depart)), h("span", {}, `יציאה מ${c.d.from.name}`), h("a", { href: HF.wazeUrl(ll(c.d.from)), target: "_blank", rel: "noopener" }, "Waze")),
-        ...c.seq.map(s => h("div", { class: "stop" }, h("b", {}, hhmm(s.time)), h("span", {}, `איסוף ${nm(s.p)} `, h("span", { class: "w" }, `ב${s.at.name}${s.reach ? ` (יוצא/ת מהבית ${hhmm(leaveOf(s))} ומגיע/ה לבד)` : ""}`)), h("a", { href: HF.wazeUrl(ll(s.at)), target: "_blank", rel: "noopener" }, "Waze"))),
+        ...c.seq.map(s => h("div", { class: "stop" }, h("b", {}, hhmm(s.time)), h("span", {}, dot(s.p), `איסוף ${nm(s.p)} `, h("span", { class: "w" }, `ב${s.at.name}${s.reach ? ` (יוצא/ת מהבית ${hhmm(leaveOf(s))} ומגיע/ה לבד)` : ""}`)), h("a", { href: HF.wazeUrl(ll(s.at)), target: "_blank", rel: "noopener" }, "Waze"))),
         h("div", { class: "stop" }, h("b", {}, hhmm(c.end)), h("span", {}, plan.meet && !c.direct ? `מפגש ב${plan.meet.name}` : `הגעה ל${plan.dest.name}`), h("a", { href: HF.wazeUrl(ll(plan.meet && !c.direct ? plan.meet : plan.dest)), target: "_blank", rel: "noopener" }, "Waze"))));
     }
     if (r.onward) {
