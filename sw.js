@@ -1,7 +1,7 @@
 // Offline support: app shell + data are cached as they are used; map tiles are cached cache-first
 // (the page's "save area" button fills the same tile cache ahead of a trip).
-const SHELL = "hf-shell-v8", TILES = "hf-tiles";
-const PRECACHE = ["./", "index.html", "planner.js", "manifest.webmanifest", "icon.png"];
+const SHELL = "hf-shell-v10", TILES = "hf-tiles", DATA = "hf-data";   // DATA and TILES survive app updates
+const PRECACHE = ["./", "index.html", "planner.js?v=11", "manifest.webmanifest", "icon.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
@@ -46,12 +46,12 @@ self.addEventListener("fetch", e => {
   const u = new URL(req.url);
   if (LIVE_HOSTS.some(h => u.hostname.endsWith(h))) return;                       // forecasts & radar: always live (page keeps its own copy)
   if (u.origin === location.origin) {
-    return e.respondWith(networkFirst(req, SHELL, 5000));                       // page, data/*.js, IMS: fresh when online, saved copy offline
+    return e.respondWith(networkFirst(req, u.pathname.includes("/data/") ? DATA : SHELL, 5000));   // page, data, IMS: fresh when online, saved copy offline
   }
   if (TILE_HOSTS.some(h => u.hostname.endsWith(h))) {
     // style/tilejson documents change: network first. Tiles, fonts and sprites: cache first.
     if (/\.(pbf|png|jpg|jpeg|webp|mvt)$/.test(u.pathname) || u.pathname.includes("/sprites/")) return e.respondWith(cacheFirst(req, TILES));
-    return e.respondWith(networkFirst(req, SHELL));
+    return e.respondWith(networkFirst(req, DATA));
   }
-  if (u.hostname === "unpkg.com" || u.hostname.endsWith("googleapis.com") || u.hostname.endsWith("gstatic.com")) return e.respondWith(staleWhileRevalidate(req, SHELL));
+  if (u.hostname === "unpkg.com" || u.hostname.endsWith("googleapis.com") || u.hostname.endsWith("gstatic.com")) return e.respondWith(staleWhileRevalidate(req, DATA));
 });

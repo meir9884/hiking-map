@@ -57,6 +57,10 @@ button { cursor: pointer; }
 .seg button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(17, 24, 39, .12); }
 .row { display: flex; align-items: center; justify-content: space-between; padding: 6px 0; font-size: 14px; cursor: pointer; }
 .row.off { opacity: .4; pointer-events: none; }
+.off-help { font-size: 12px; color: var(--muted); line-height: 1.5; margin-top: 8px; }
+.legend { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; padding: 4px 0 8px; font-size: 11.5px; color: var(--muted); }
+.legend span { display: flex; align-items: center; gap: 6px; }
+.legend svg { width: 30px; height: 10px; flex: none; }
 .sw { appearance: none; width: 36px; height: 21px; border-radius: 99px; background: #d1d5db; position: relative; cursor: pointer; margin: 0; transition: background .15s; }
 .sw::after { content: ""; position: absolute; top: 2px; right: 2px; width: 17px; height: 17px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: transform .15s; }
 .sw:checked { background: var(--water); }
@@ -68,6 +72,8 @@ button { cursor: pointer; }
         max-height: calc(100% - 130px); border-radius: 16px; display: none; flex-direction: column; overflow: hidden; }
 .card.open { display: flex; animation: pop .16s ease-out; }
 .card header { padding: 16px 18px 10px; position: relative; }
+.grab { display: none; flex: none; width: 100%; height: 22px; border: 0; padding: 0; background: none; position: relative; margin-bottom: -10px; cursor: grab; }
+.grab::after { content: ""; position: absolute; left: 50%; top: 8px; width: 40px; height: 5px; margin-left: -20px; border-radius: 99px; background: rgba(17,24,39,.22); }
 .kind { font-size: 12px; font-weight: 600; color: var(--water); }
 .card h2 { margin: 2px 0 0; font-size: 21px; line-height: 1.2; font-weight: 700; padding-left: 30px; }
 .alt { font-size: 12px; color: var(--faint); margin-top: 2px; display: flex; gap: 8px; flex-wrap: wrap; }
@@ -87,12 +93,15 @@ button { cursor: pointer; }
 .empty { padding: 8px; font-size: 13px; color: var(--muted); }
 
 /* forecast */
-.wx-now { display: flex; align-items: baseline; gap: 10px; padding: 4px 8px 10px; }
+.wx-now { display: flex; align-items: center; gap: 10px; padding: 4px 8px 10px; }
+.wx-now .ic svg { width: 44px; height: 44px; }
+.ic { display: grid; place-items: center; }
+.ic svg { width: 28px; height: 28px; display: block; }
 .wx-now b { font-size: 34px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
 .wx-now span { font-size: 13px; color: var(--muted); }
 .wx-alert { background: #fff6e8; color: #8a4b00; border-radius: 10px; padding: 8px 10px; font-size: 13px; line-height: 1.45; margin: 0 8px 8px; }
 .wx-days { list-style: none; margin: 0; padding: 0 8px; }
-.wx-days li { display: grid; grid-template-columns: 3.4em minmax(0, 1fr) 4.4em 4.2em; gap: 6px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; align-items: center; }
+.wx-days li { display: grid; grid-template-columns: 3.4em 28px minmax(0, 1fr) 4.4em 3.2em; gap: 6px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; align-items: center; }
 .wx-days .d { font-weight: 600; }
 .wx-days .c { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wx-days .t { direction: ltr; text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -160,7 +169,15 @@ button { cursor: pointer; }
 
 @media (max-width: 640px) {
   .top, .layers { width: auto; left: 12px; }
-  .card { top: auto; bottom: 0; right: 0; left: 0; width: auto; max-height: 52%; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  /* bottom sheet: half height first; swipe up (or scroll the content) to open it full screen, swipe down to shrink / close */
+  .card { top: auto; bottom: 0; right: 0; left: 0; width: auto; max-height: 48dvh; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom);
+          transition: max-height .28s cubic-bezier(.2,.8,.2,1), transform .22s ease-out; touch-action: pan-y; }
+  .card .grab { display: block; }
+  .card[data-sheet="half"] .pane { overflow: hidden; }
+  .card[data-sheet="full"] { max-height: calc(100dvh - 64px - env(safe-area-inset-top)); overflow-y: auto; overscroll-behavior: contain; }
+  .card[data-sheet="full"] .pane { overflow: visible; flex: none; }
+  .card[data-sheet="full"] .grab { position: sticky; top: 0; z-index: 2; }
+  .card.dragging { transition: none; }
   .card.open ~ #coords, .card.open ~ .hint, .card.open ~ .pill { display: none; }
   #rbar { width: calc(100% - 120px); left: 12px; transform: none; }
 }
@@ -189,6 +206,7 @@ button { cursor: pointer; }
     <h3>מפת בסיס</h3>
     <div class="seg" data-key="base">
       <button data-v="outdoor" aria-pressed="true">מפורטת</button>
+      <button data-v="roads" aria-pressed="false">כבישים</button>
       <button data-v="vector" aria-pressed="false">פשוטה</button>
       <button data-v="ihm" aria-pressed="false">IHM</button>
       <button data-v="otm" aria-pressed="false">טופו</button>
@@ -206,6 +224,12 @@ button { cursor: pointer; }
     <label class="row">שבילים מסומנים (סמ״ש)<input type="checkbox" class="sw" id="trails" checked></label>
     <div class="legend" aria-hidden="true"><span><i style="background:#dc2626"></i>אדום</span><span><i style="background:#2563eb"></i>כחול</span><span><i style="background:#16a34a"></i>ירוק</span><span><i style="background:#111827"></i>שחור</span><span><i style="background:repeating-linear-gradient(90deg,#f97316 0 4px,#2563eb 4px 8px)"></i>שביל ישראל</span></div>
     <label class="row" id="row-paths">שבילים לא מסומנים ודרכי עפר<input type="checkbox" class="sw" id="paths" checked></label>
+    <div class="legend" aria-label="מקרא">
+      <span><svg viewBox="0 0 34 10"><path d="M1 5h32" stroke="#9c3418" stroke-width="6"/><path d="M1 5h32" stroke="#f3b04f" stroke-width="4"/></svg>כביש</span>
+      <span><svg viewBox="0 0 34 10"><path d="M1 5h32" stroke="#8a5a2b" stroke-width="2" stroke-dasharray="6 3"/></svg>דרך עפר / ג׳יפים</span>
+      <span><svg viewBox="0 0 34 10"><path d="M2 5h31" stroke="#1f1d18" stroke-width="2" stroke-linecap="round" stroke-dasharray="0.1 4"/></svg>שביל רגלי</span>
+      <span><svg viewBox="0 0 34 10"><path d="M1 5h32" stroke="#fff" stroke-width="5"/><path d="M1 5h32" stroke="#dc2626" stroke-width="2.6"/></svg>שביל מסומן</span>
+    </div>
     <label class="row">חניונים ונקודות מפגש<input type="checkbox" class="sw" id="meet" checked></label>
     <label class="row">מכ״ם גשם חי<input type="checkbox" class="sw" id="radar"></label>
     <label class="row">שמורות ושטחי אש<input type="checkbox" class="sw" id="zones" checked></label>
@@ -222,13 +246,16 @@ button { cursor: pointer; }
       <button class="btn" id="gpx-clear" hidden>הסרת GPX</button>
     </div>
     <input type="file" id="gpx-file" accept=".gpx,application/gpx+xml" hidden>
-    <button class="btn" id="off-save" style="margin-top:6px">שמירת האזור המוצג לאופליין</button>
+    <div class="off-help">בלי קליטה: שמרו פעם אחת את כל הארץ, ולפני טיול גם את אזור הטיול בפירוט מלא. שמירה מתוך אפליקציה שהוספתם למסך הבית נשמרת הכי טוב.</div>
+    <button class="btn" id="off-all" style="margin-top:6px">שמירת כל הארץ (מבט כללי)</button>
+    <button class="btn" id="off-save" style="margin-top:6px">שמירת האזור המוצג (פירוט מלא)</button>
     <div class="status" id="off-status"></div>
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
+  <button class="grab" id="c-grab" aria-label="הרחבה / כיווץ"></button>
   <header>
     <div class="kind" id="c-kind"></div>
     <h2 id="c-name"></h2>
@@ -279,7 +306,7 @@ const RASTERS = {
 };
 const LEVELS = ["main", "sub"];
 const state = { base: "outdoor", basins: "" };
-const isVec = () => state.base === "vector" || state.base === "outdoor";
+const isVec = () => state.base === "vector" || state.base === "outdoor" || state.base === "roads";
 const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString("he-IL");
 const emptyFC = () => ({ type: "FeatureCollection", features: [] });
@@ -345,6 +372,8 @@ map.on("style.load", () => {
   if (map.getLayer("landcover_sand")) { map.setPaintProperty("landcover_sand", "fill-color", "#e9dfb4"); map.setPaintProperty("landcover_sand", "fill-opacity", 0.25); }
   const firstRoad = layers.find(l => /road|highway|tunnel|bridge/.test(l.id))?.id;
   const firstSymbol = layers.find(l => l.type === "symbol")?.id;
+  // small unnamed gullies from the base map only up close
+  for (const [id, z] of [["waterway_other", 12], ["waterway_line_label", 13], ["waterway_tunnel", 13]]) if (map.getLayer(id)) map.setLayerZoomRange(id, z, 24);
 
   for (const [k, r] of Object.entries(RASTERS)) {
     map.addSource("r-" + k, { type: "raster", tiles: r.tiles, tileSize: 256, maxzoom: r.maxzoom, attribution: r.attribution });
@@ -378,24 +407,27 @@ map.on("style.load", () => {
 
   // streams
   map.addSource("streams", { type: "geojson", data: emptyFC(), attribution: "נחלים ונקודות: OpenStreetMap" });
-  map.addLayer({ id: "streams-line", type: "line", source: "streams", layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": "#3b8fd9", "line-opacity": 0.85, "line-width": ["interpolate", ["linear"], ["zoom"], 7, 0.6, 10, 1.1, 14, 2] } }, firstSymbol);
-  map.addLayer({ id: "streams-hit", type: "line", source: "streams", paint: { "line-color": "#000", "line-opacity": 0, "line-width": 12 } }, firstSymbol);
+  // big streams are visible from far away; smaller ones appear as you zoom in (km = length of the named stream)
+  const STREAM_ZOOM = ["step", ["zoom"], [">=", ["get", "km"], 30], 9, [">=", ["get", "km"], 15], 10, [">=", ["get", "km"], 7], 11, [">=", ["get", "km"], 3], 12, true];
+  map.addLayer({ id: "streams-line", type: "line", source: "streams", filter: STREAM_ZOOM, layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": "#3b8fd9", "line-opacity": 0.85,
+             "line-width": ["interpolate", ["linear"], ["zoom"], 7, ["case", [">=", ["get", "km"], 40], 1.4, 0.5], 11, ["case", [">=", ["get", "km"], 20], 2, 1], 15, ["case", [">=", ["get", "km"], 20], 3.2, 2]] } }, firstSymbol);
+  map.addLayer({ id: "streams-hit", type: "line", source: "streams", filter: STREAM_ZOOM, paint: { "line-color": "#000", "line-opacity": 0, "line-width": 12 } }, firstSymbol);
   map.addLayer({ id: "stream-hl-glow", type: "line", source: "streams", filter: ["==", ["get", "name"], "__none__"], layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": "#fff", "line-width": ["interpolate", ["linear"], ["zoom"], 8, 6, 14, 10], "line-opacity": 0.9 } }, firstSymbol);
   map.addLayer({ id: "stream-hl", type: "line", source: "streams", filter: ["==", ["get", "name"], "__none__"], layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": "#0b6bcb", "line-width": ["interpolate", ["linear"], ["zoom"], 8, 3, 14, 5] } }, firstSymbol);
-  map.addLayer({ id: "streams-label", type: "symbol", source: "streams", minzoom: 10,
-    layout: { "symbol-placement": "line", "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": ["interpolate", ["linear"], ["zoom"], 10, 11, 14, 13], "symbol-spacing": 400, "text-max-angle": 30 },
+  map.addLayer({ id: "streams-label", type: "symbol", source: "streams", minzoom: 9, filter: ["step", ["zoom"], [">=", ["get", "km"], 25], 10.5, [">=", ["get", "km"], 10], 12, [">=", ["get", "km"], 3], 13, true],
+    layout: { "symbol-placement": "line", "symbol-sort-key": ["-", 0, ["get", "km"]], "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": ["interpolate", ["linear"], ["zoom"], 10, 11, 14, 13], "symbol-spacing": 400, "text-max-angle": 30 },
     paint: { "text-color": "#1f6fb8", "text-halo-color": "rgba(255,255,255,.9)", "text-halo-width": 1.6 } });
 
-  // unmarked footpaths (dashed black) and dirt tracks (double dashed), like a printed hiking map
+  // unmarked paths, like a printed hiking map: jeep tracks = brown dashes, footpaths = fine black dots
   map.addLayer({ id: "paths-track", type: "line", source: "openmaptiles", "source-layer": "transportation", minzoom: 11, filter: ["==", ["get", "class"], "track"],
     layout: { "line-join": "round" },
-    paint: { "line-color": "#5f5a48", "line-opacity": 0.8, "line-width": ["interpolate", ["linear"], ["zoom"], 11, 0.5, 16, 1.1], "line-gap-width": ["interpolate", ["linear"], ["zoom"], 11, 0.8, 16, 2.6], "line-dasharray": [5, 2] } }, firstSymbol);
+    paint: { "line-color": "#8a5a2b", "line-opacity": 0.85, "line-width": ["interpolate", ["linear"], ["zoom"], 11, 0.7, 14, 1.3, 16, 2.2], "line-dasharray": [4, 2] } }, firstRoad);
   map.addLayer({ id: "paths-foot", type: "line", source: "openmaptiles", "source-layer": "transportation", minzoom: 12, filter: ["==", ["get", "class"], "path"],
-    layout: { "line-join": "round" },
-    paint: { "line-color": "#24221c", "line-opacity": 0.8, "line-width": ["interpolate", ["linear"], ["zoom"], 12, 0.7, 16, 1.6], "line-dasharray": [2.4, 1.6] } }, firstSymbol);
+    layout: { "line-join": "round", "line-cap": "round" },
+    paint: { "line-color": "#1f1d18", "line-opacity": 0.8, "line-width": ["interpolate", ["linear"], ["zoom"], 12, 0.8, 16, 1.6], "line-dasharray": [0.6, 2] } }, firstRoad);
 
   // protected areas & firing zones (OSM, unofficial)
   map.addSource("zones", { type: "geojson", data: emptyFC(), attribution: "שמורות ושטחי אש: OpenStreetMap (לא רשמי)" });
@@ -409,12 +441,13 @@ map.on("style.load", () => {
   // marked hiking trails (OSM route relations, coloured by their trail marking)
   map.addSource("trails", { type: "geojson", data: emptyFC(), promoteId: "id", attribution: "שבילים: OpenStreetMap" });
   const tw = (a, b) => ["interpolate", ["linear"], ["zoom"], 9, a, 15, b];
+  // a marked trail is a thin coloured line with a thin white edge (like the paint mark on a rock); it stays under the roads
   map.addLayer({ id: "trails-casing", type: "line", source: "trails", minzoom: 9, layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": "#fff", "line-opacity": 0.9, "line-width": tw(2.6, 7) } }, firstSymbol);
+    paint: { "line-color": "#fff", "line-opacity": 0.85, "line-width": tw(1.8, 4.4) } }, firstRoad);
   map.addLayer({ id: "trails-line", type: "line", source: "trails", minzoom: 9, layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": ["get", "col"], "line-width": tw(1.3, 3.6), "line-opacity": ["case", ["boolean", ["feature-state", "sel"], false], 1, 0.85] } }, firstSymbol);
+    paint: { "line-color": ["get", "col"], "line-width": tw(1, 2.4), "line-opacity": ["case", ["boolean", ["feature-state", "sel"], false], 1, 0.9] } }, firstRoad);
   map.addLayer({ id: "trails-int", type: "line", source: "trails", minzoom: 9, filter: ["==", ["get", "int"], 1],
-    paint: { "line-color": "#f97316", "line-width": tw(1.3, 3.6), "line-dasharray": [2, 2] } }, firstSymbol);
+    paint: { "line-color": "#f97316", "line-width": tw(1, 2.4), "line-dasharray": [2, 2] } }, firstRoad);
   map.addLayer({ id: "trails-hl", type: "line", source: "trails", filter: ["==", ["get", "id"], -1], layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": ["get", "col"], "line-width": tw(4, 8), "line-opacity": 0.35 } }, firstSymbol);
   map.addLayer({ id: "trails-hit", type: "line", source: "trails", minzoom: 9, paint: { "line-color": "#000", "line-opacity": 0, "line-width": 12 } }, firstSymbol);
@@ -442,8 +475,16 @@ map.on("style.load", () => {
     layout: { "icon-image": "ic-park", "icon-size": ["interpolate", ["linear"], ["zoom"], 13, 0.75, 16, 1], "text-field": ["step", ["zoom"], "", 15, ["coalesce", ["get", "name:he"], ["get", "name"], ""]],
               "text-font": ["Noto Sans Regular"], "text-size": 10.5, "text-anchor": "top", "text-offset": [0, 0.9], "text-optional": true },
     paint: { "text-color": "#1d4ed8", "text-halo-color": "#fff", "text-halo-width": 1.4 } });
+  // named car parks from OSM: hiking car parks (k = h) from far, city car parks (k = c) only up close
+  map.addSource("plots", { type: "geojson", data: emptyFC() });
+  map.addLayer({ id: "plots", type: "symbol", source: "plots", minzoom: 9.5,
+    filter: ["step", ["zoom"], ["==", ["get", "k"], "h"], 13, true],
+    layout: { "icon-image": "ic-park", "icon-size": ["interpolate", ["linear"], ["zoom"], 9.5, 0.75, 14, 1], "icon-allow-overlap": false, "symbol-sort-key": ["match", ["get", "k"], "h", 0, 1],
+              "text-field": ["step", ["zoom"], "", 11.5, ["get", "name"]], "text-font": ["Noto Sans Regular"], "text-size": 10.5, "text-anchor": "top", "text-offset": [0, 0.9], "text-optional": true, "text-max-width": 8 },
+    paint: { "text-color": "#1d4ed8", "text-halo-color": "#fff", "text-halo-width": 1.4 } });
+  loadData("parking").then(fc => map.getSource("plots").setData(fc), () => {});
   map.addSource("meet", { type: "geojson", data: emptyFC() });
-  map.addLayer({ id: "meet", type: "symbol", source: "meet", minzoom: 7,
+  map.addLayer({ id: "meet", type: "symbol", source: "meet", minzoom: 8.5,
     layout: { "icon-image": "ic-meet", "icon-allow-overlap": true, "icon-size": ["interpolate", ["linear"], ["zoom"], 7, 0.7, 12, 1],
               "text-field": ["step", ["zoom"], "", 10, ["get", "name"]], "text-font": ["Noto Sans Bold"], "text-size": 11, "text-anchor": "top", "text-offset": [0, 1], "text-optional": true, "text-max-width": 9 },
     paint: { "text-color": "#0f766e", "text-halo-color": "rgba(255,255,255,.95)", "text-halo-width": 1.6 } });
@@ -452,14 +493,16 @@ map.on("style.load", () => {
   // points of interest
   addPoiIcons();
   map.addSource("pois", { type: "geojson", data: emptyFC() });
+  // far away: only named waterfalls, springs, viewpoints and peaks; then every named place; all of them up close
   map.addLayer({ id: "pois", type: "symbol", source: "pois", minzoom: 10,
+    filter: ["step", ["zoom"], ["all", ["==", ["%", ["get", "rank"], 10], 0], ["in", ["get", "c"], ["literal", ["waterfall", "spring", "viewpoint", "peak", "cave"]]]], 12, ["==", ["%", ["get", "rank"], 10], 0], 13.5, true],
     layout: { "icon-image": ["concat", "poi-", ["get", "c"]], "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.75, 14, 1],
               "symbol-sort-key": ["get", "rank"], "icon-allow-overlap": false,
               "text-field": ["step", ["zoom"], "", 12.5, ["case", ["all", ["==", ["get", "c"], "peak"], ["has", "ele"]],
                 ["concat", ["coalesce", ["get", "name"], ""], "\n", ["to-string", ["round", ["get", "ele"]]], "m"], ["coalesce", ["get", "name"], ""]]], "text-font": ["Noto Sans Regular"], "text-size": 11,
               "text-anchor": "top", "text-offset": [0, 1.1], "text-optional": true, "text-max-width": 8 },
     paint: { "text-color": "#374151", "text-halo-color": "rgba(255,255,255,.95)", "text-halo-width": 1.5 } });
-  for (const l of ["pois", "trails-hit", "meet", "parking"]) {
+  for (const l of ["pois", "trails-hit", "meet", "parking", "plots"]) {
     map.on("mouseenter", l, () => map.getCanvas().style.cursor = "pointer");
     map.on("mouseleave", l, () => map.getCanvas().style.cursor = "");
   }
@@ -472,7 +515,7 @@ map.on("style.load", () => {
     layout: { "text-field": ["get", "label"], "text-size": 10, "text-font": ["Noto Sans Bold"], "text-anchor": "bottom-left", "text-offset": [0.3, 0.3], "text-allow-overlap": true },
     paint: { "text-color": "#1e3a8a", "text-halo-color": "rgba(255,255,255,.9)", "text-halo-width": 2 } });
 
-  loadData("streams").then(fc => map.getSource("streams").setData(fc), dataError);
+  loadData("streams").then(fc => { streamKm(fc); map.getSource("streams").setData(fc); }, dataError);
   loadData("pois").then(fc => map.getSource("pois").setData(fc), () => {});
   loadData("trails").then(fc => map.getSource("trails").setData(fc), () => {});
   loadData("zones").then(fc => map.getSource("zones").setData(fc), () => {});
@@ -563,10 +606,41 @@ function openCard({ kind, name, en, ar, meta, list, ll }) {
   showAll = false;
   if (list) renderList();
   setTab(list ? "list" : "wx");
-  $("card").classList.add("open");
+  $("card").classList.add("open"); setSheet("half");
   hideHint();
 }
 function closeCard() { clearSel(); current = null; $("card").classList.remove("open"); }
+
+// ---- mobile bottom sheet for the card ----
+const mobile = matchMedia("(max-width: 640px)");
+function setSheet(s) { const c = $("card"); c.dataset.sheet = s; if (s === "half") c.scrollTop = 0; }
+(() => {
+  const c = $("card");
+  let y0 = 0, dy = 0, drag = false, decided = false;
+  c.addEventListener("touchstart", e => { if (!mobile.matches) return; y0 = e.touches[0].clientY; dy = 0; drag = false; decided = false; }, { passive: true });
+  c.addEventListener("touchmove", e => {
+    if (!mobile.matches) return;
+    dy = e.touches[0].clientY - y0;
+    const full = c.dataset.sheet === "full";
+    if (!decided && Math.abs(dy) > 6) {
+      decided = true;
+      if (!full && dy < 0) { setSheet("full"); return; }             // swipe up on the half sheet → full screen
+      drag = dy > 0 && (!full || c.scrollTop <= 0);                   // swipe down from the top → follow the finger
+      if (drag) c.classList.add("dragging");
+    }
+    if (drag) { e.preventDefault(); c.style.transform = `translateY(${Math.max(0, dy)}px)`; }
+    else if (!full) e.preventDefault();                               // the half sheet itself never scrolls
+  }, { passive: false });
+  c.addEventListener("touchend", () => {
+    if (!drag) return;
+    c.classList.remove("dragging"); c.style.transform = "";
+    if (dy > 80) { if (c.dataset.sheet === "full") setSheet("half"); else closeCard(); }
+    drag = false;
+  });
+  $("c-grab").addEventListener("click", () => setSheet(c.dataset.sheet === "full" ? "half" : "full"));
+  // desktop wheel / trackpad on the half sheet: open it fully
+  c.addEventListener("wheel", e => { if (mobile.matches && c.dataset.sheet === "half" && e.deltaY > 0) setSheet("full"); }, { passive: true });
+})();
 
 // point-in-polygon helpers (used for zones and for the basin a point lies in)
 function inRing(x, y, r) {
@@ -713,6 +787,39 @@ function fitTo(geom, maxZoom = 13) {
 const WX = [[0, "בהיר"], [1, "בהיר בעיקר"], [2, "מעונן חלקית"], [3, "מעונן"], [48, "ערפל"], [57, "טפטוף"], [61, "גשם קל"], [63, "גשם"], [67, "גשם חזק"], [77, "שלג"], [80, "ממטרים קלים"], [82, "ממטרים"], [99, "סופת רעמים"]];
 const wxText = code => code == null ? "" : (WX.find(([c]) => code <= c) || WX[WX.length - 1])[1];
 const DAYS = ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"];
+// one icon + short text per day, decided from ALL the models together (not from a single model's code)
+function smartWx(x) {
+  const codes = x.codes || [], n = codes.length || 1, has = f => codes.filter(f).length / n;
+  const snow = has(c => (c >= 71 && c <= 77) || c === 85 || c === 86) >= 0.4 && x.tmin <= 3;
+  const thunder = has(c => c >= 95) >= 0.4 && x.chance >= 30;
+  const cover = med(codes.map(c => c <= 1 ? 0 : c === 2 ? 1 : c === 3 ? 2 : c === 45 || c === 48 ? 3 : 2)) ?? 0;
+  if (snow) return { i: x.mm >= 5 ? "snow2" : "snow", t: x.mm >= 5 ? "שלג" : "שלג קל אפשרי" };
+  if (thunder) return { i: "storm", t: x.mm >= HEAVY ? "סופת רעמים, גשם חזק" : "סופות רעמים" };
+  if (x.chance >= 25 && x.mm >= 0.3) {
+    if (x.mm >= HEAVY) return { i: "rain3", t: "גשם חזק" };
+    if (x.mm >= 3) return { i: "rain2", t: x.chance >= 60 ? "גשם" : "גשם אפשרי" };
+    return { i: x.chance >= 60 ? "rain1" : "shower", t: x.chance >= 60 ? "גשם קל" : "ממטרים אפשריים" };
+  }
+  if (cover >= 3) return { i: "fog", t: "ערפל" };
+  if (cover >= 2) return { i: "cloud", t: "מעונן" };
+  if (cover >= 1 || x.chance >= 15) return { i: "partly", t: "מעונן חלקית" };
+  return { i: "sun", t: "בהיר" };
+}
+const WXI = (() => {
+  const sun = (cx, cy, r, rays = true) => `<g stroke="#f59e0b" stroke-width="1.6" stroke-linecap="round">${rays ? [0, 45, 90, 135, 180, 225, 270, 315].map(a => { const k = Math.PI * a / 180; return `<path d="M${cx + Math.cos(k) * (r + 2.2)} ${cy + Math.sin(k) * (r + 2.2)}L${cx + Math.cos(k) * (r + 4.4)} ${cy + Math.sin(k) * (r + 4.4)}"/>`; }).join("") : ""}</g><circle cx="${cx}" cy="${cy}" r="${r}" fill="#fbbf24"/>`;
+  const cloud = (dy = 0, c = "#cbd5e1", s = "#94a3b8") => `<path d="M8 ${20 + dy}h15a5 5 0 0 0 0-10a7 7 0 0 0-13-2a5.5 5.5 0 0 0-2 12z" transform="translate(0 ${-2})" fill="${c}" stroke="${s}" stroke-width="1"/>`;
+  const drops = k => [[11, 24], [16, 26], [21, 24]].slice(0, k).map(([x, y]) => `<path d="M${x} ${y}l-1.6 3.4" stroke="#2563eb" stroke-width="2" stroke-linecap="round"/>`).join("");
+  const flakes = k => [[11, 25], [17, 27], [22, 25]].slice(0, k).map(([x, y]) => `<g stroke="#60a5fa" stroke-width="1.3" stroke-linecap="round"><path d="M${x - 2} ${y}h4M${x} ${y - 2}v4M${x - 1.4} ${y - 1.4}l2.8 2.8M${x + 1.4} ${y - 1.4}l-2.8 2.8"/></g>`).join("");
+  const svg = b => `<svg viewBox="0 0 30 30" aria-hidden="true">${b}</svg>`;
+  return {
+    sun: svg(sun(15, 15, 6)), partly: svg(sun(19, 10, 4.5) + cloud(3)), cloud: svg(cloud(2)),
+    fog: svg(cloud(-2) + `<g stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round"><path d="M7 23h16M9 27h12"/></g>`),
+    shower: svg(sun(20, 9, 4, true) + cloud(0) + drops(1)), rain1: svg(cloud(0) + drops(1)), rain2: svg(cloud(0, "#94a3b8", "#64748b") + drops(2)),
+    rain3: svg(cloud(0, "#64748b", "#475569") + drops(3)), storm: svg(cloud(0, "#64748b", "#475569") + `<path d="M16 19l-3 5h3l-2 5 5-7h-3l2-3z" fill="#facc15" stroke="#ca8a04" stroke-width=".6"/>`),
+    snow: svg(cloud(0) + flakes(2)), snow2: svg(cloud(0, "#94a3b8", "#64748b") + flakes(3)),
+  };
+})();
+const wxIcon = k => { const s = document.createElement("span"); s.className = "ic"; s.innerHTML = WXI[k] || ""; return s; };
 const MODELS = [["ecmwf_ifs025", "ECMWF"], ["icon_seamless", "ICON"], ["gfs_seamless", "GFS"], ["ukmo_seamless", "UKMO"], ["meteofrance_seamless", "Météo-France"]];
 const HEAVY = 10;
 const med = a => { const s = a.filter(v => v != null).sort((x, y) => x - y); if (!s.length) return null; const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
@@ -749,6 +856,7 @@ function combine(j) {
       tmax: med(MODELS.map(([m]) => val("temperature_2m_max", m, i))), tmin: med(MODELS.map(([m]) => val("temperature_2m_min", m, i))),
       wind: med(MODELS.map(([m]) => val("wind_speed_10m_max", m, i))),
       code: MODELS.map(([m]) => val("weather_code", m, i)).find(v => v != null),
+      codes: MODELS.map(([m]) => val("weather_code", m, i)).filter(v => v != null),
       sunrise: MODELS.map(([m]) => val("sunrise", m, i)).find(Boolean), sunset: MODELS.map(([m]) => val("sunset", m, i)).find(Boolean),
     };
   });
@@ -810,8 +918,8 @@ function renderForecast(days, meta, imsLoc, ims, up) {
     const h = Math.round((Date.now() - meta.t) / 3600e3);
     box.append(el("div", "wx-old", `אין רשת. מוצגת תחזית שמורה מלפני ${h < 1 ? "פחות משעה" : h + " שעות"}.`));
   }
-  const now = el("div", "wx-now");
-  now.append(el("b", "", Math.round(d0.tmax) + "°"), el("span", "", `${wxText(d0.code)} · לילה ${Math.round(d0.tmin)}° · רוח ${Math.round(d0.wind)} קמ״ש`));
+  const now = el("div", "wx-now"), w0 = smartWx(d0);
+  now.append(wxIcon(w0.i), el("b", "", Math.round(d0.tmax) + "°"), el("span", "", `${w0.t} · לילה ${Math.round(d0.tmin)}° · רוח ${Math.round(d0.wind)} קמ״ש`));
   box.append(now);
   if (d0.sunrise && d0.sunset) box.append(el("div", "wx-sun", `זריחה ${d0.sunrise.slice(11, 16)} · שקיעה ${d0.sunset.slice(11, 16)}`));
 
@@ -827,7 +935,8 @@ function renderForecast(days, meta, imsLoc, ims, up) {
   days.forEach((x, i) => {
     const li = el("li");
     const tt = el("span", "t"); tt.append(el("small", "", Math.round(x.tmin) + "° "), document.createTextNode(Math.round(x.tmax) + "°"));
-    li.append(el("span", "d", dayName(x.t, i)), el("span", "c", wxText(x.code)), tt, el("span", "p" + (x.chance >= 60 ? " hi" : ""), x.chance >= 5 ? x.chance + "%" : ""));
+    const w = smartWx(x);
+    li.append(el("span", "d", dayName(x.t, i)), wxIcon(w.i), el("span", "c", w.t), tt, el("span", "p" + (x.chance >= 60 ? " hi" : ""), x.chance >= 5 ? x.chance + "%" : ""));
     const im = imsBy.get(x.t);
     if (x.mm >= 0.3 || x.wet > 0 || im?.[1] >= 0.5) {
       const sub = el("div", "sub");
@@ -860,6 +969,7 @@ async function buildIndex() {
   for (const f of bm.features) out.push({ t: "basin", label: "אגן ניקוז", f });
   for (const f of st.features) out.push({ t: "stream", label: "נחל", f });
   for (const f of (HF_DATA.meet || (await loadData("meet").catch(() => emptyFC()))).features) out.push({ t: "meet", label: "נקודת מפגש", f });
+  for (const f of (await loadData("parking").catch(() => emptyFC())).features) out.push({ t: "park", label: f.properties.th ? "תחילת שביל" : "חניון", f });
   for (const f of tr.features) if (f.properties.name || f.properties.en) out.push({ t: "trail", label: f.properties.int ? "שביל ישראל" : "שביל " + (f.properties.cn || "מסומן"), f });
   for (const f of po.features) if (f.properties.name || f.properties.en) out.push({ t: "poi", label: (POI[f.properties.c] || POI.attraction).he, f });
   for (const o of out) { const p = o.f.properties; o.keys = [p.name, p.en].filter(Boolean).map(norm); }
@@ -875,7 +985,7 @@ async function search(q) {
   for (const o of idx) {
     let score = 0;
     for (const k of o.keys) score = Math.max(score, k === n ? 4 : k.startsWith(n) || strip(k).startsWith(n) ? 3 : k.includes(" " + n) ? 2 : k.includes(n) ? 1 : 0);
-    if (score) hits.push([score + (o.t === "meet" ? 0.25 : 0) + (o.t === "basin" ? 0.3 : o.t === "stream" ? 0.2 : o.t === "trail" ? 0.1 : 0), o]);
+    if (score) hits.push([score + (o.t === "meet" ? 0.25 : o.t === "park" ? (o.f.properties.k === "h" ? 0.22 : 0.05) : 0) + (o.t === "basin" ? 0.3 : o.t === "stream" ? 0.2 : o.t === "trail" ? 0.1 : 0), o]);
   }
   const seen = new Set();
   hits = hits.sort((a, b) => b[0] - a[0]).map(h => h[1]).filter(o => { const k = o.label + "|" + (o.f.properties.name || o.f.properties.en); return !seen.has(k) && seen.add(k); }).slice(0, 8);
@@ -902,6 +1012,9 @@ function choose(i) {
   } else if (o.t === "meet") {
     map.flyTo({ center: g.coordinates, zoom: Math.max(map.getZoom(), 14), duration: 800 });
     selectPlace("נקודת מפגש וחניה", p.name, p.addr, g.coordinates);
+  } else if (o.t === "park") {
+    map.flyTo({ center: g.coordinates, zoom: Math.max(map.getZoom(), 15), duration: 800 });
+    selectPlace(o.label, p.name, p.fee ? "בתשלום" : "", g.coordinates);
   } else if (o.t === "trail") {
     fitTo(g);
     const l = g.type === "LineString" ? g.coordinates : g.coordinates[0], c = l[Math.floor(l.length / 2)];
@@ -932,6 +1045,18 @@ $("q").addEventListener("keydown", e => {
 document.addEventListener("click", e => { if (!e.target.closest(".search")) $("results").classList.remove("open"); });
 
 // ================= layers panel =================
+// length of each named stream in km (for showing big streams first)
+function streamKm(fc) {
+  const r = Math.PI / 180;
+  for (const f of fc.features) {
+    if (f.properties.km != null) continue;
+    const lines = f.geometry.type === "LineString" ? [f.geometry.coordinates] : f.geometry.type === "MultiLineString" ? f.geometry.coordinates : [];
+    let km = 0;
+    for (const l of lines) for (let i = 1; i < l.length; i++) km += 6371 * Math.hypot((l[i][0] - l[i - 1][0]) * r * Math.cos(l[i][1] * r), (l[i][1] - l[i - 1][1]) * r);
+    f.properties.km = Math.round(km * 10) / 10;
+  }
+  return fc;
+}
 function setVis(id, on) { if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none"); }
 // "מפורטת": the vector map restyled like a printed hiking map (strong relief, pale ground, dashed paths)
 const LOOK = [
@@ -942,24 +1067,45 @@ const LOOK = [
   ["hillshade", "hillshade-exaggeration", 0.85], ["hillshade", "hillshade-shadow-color", "#36331f"],
   ["hillshade", "hillshade-highlight-color", "#fffff6"], ["hillshade", "hillshade-accent-color", "#4d4733"],
   ["contours", "line-color", "rgba(112,98,72,.55)"],
+  ["road_minor_casing", "line-color", "#9b927c"], ["road_secondary_tertiary_casing", "line-color", "#a8832f"],
+  ["road_trunk_primary_casing", "line-color", "#b0562a"], ["road_motorway_casing", "line-color", "#9c3418"],
+  ["road_link_casing", "line-color", "#9b927c"], ["road_service_track_casing", "line-color", "#a39a84"],
   ["streams-line", "line-color", "#5aa7e8"], ["streams-line", "line-width", ["interpolate", ["linear"], ["zoom"], 7, 0.5, 11, 0.8, 15, 1.4]],
+];
+// "כבישים": a clear road map (green motorways, orange main roads, yellow regional roads, beige towns)
+const ex = (a, b, c) => ["interpolate", ["exponential", 1.2], ["zoom"], 5, 0, 7, a, 12, b, 20, c];
+const ROADS_LOOK = [
+  ["background", "background-color", "#f6f2e6"],
+  ["landuse_residential", "fill-color", "#ead9b6"], ["landuse_residential", "fill-opacity", 0.9],
+  ["building", "fill-color", "#d9c7a2"], ["landcover_wood", "fill-color", "#cfe2b0"], ["landcover_wood", "fill-opacity", 0.55],
+  ["park", "fill-color", "#d6e8bf"], ["park", "fill-opacity", 0.45], ["landcover_sand", "fill-opacity", 0],
+  ["road_motorway", "line-color", "#45ad4f"], ["road_motorway_casing", "line-color", "#2b7a33"], ["road_motorway", "line-width", ex(1.6, 4, 20)],
+  ["bridge_motorway", "line-color", "#45ad4f"], ["tunnel_motorway", "line-color", "#8fd297"],
+  ["road_motorway_link", "line-color", "#45ad4f"], ["road_motorway_link_casing", "line-color", "#2b7a33"],
+  ["road_trunk_primary", "line-color", "#f4a03b"], ["road_trunk_primary_casing", "line-color", "#c06d16"], ["road_trunk_primary", "line-width", ex(1.4, 3.6, 18)],
+  ["bridge_trunk_primary", "line-color", "#f4a03b"],
+  ["road_secondary_tertiary", "line-color", "#ffdf5e"], ["road_secondary_tertiary_casing", "line-color", "#c7a32a"], ["road_secondary_tertiary", "line-width", ex(0.7, 2.6, 14)],
+  ["bridge_secondary_tertiary", "line-color", "#ffdf5e"],
+  ["road_minor", "line-color", "#ffffff"], ["road_minor_casing", "line-color", "#b9ad94"],
+  ["hillshade", "hillshade-exaggeration", 0.3], ["contours", "line-color", "rgba(140,120,90,.3)"],
 ];
 const OUT_HIDE = ["road_path_pedestrian", "road_service_track", "road_service_track_casing", "tunnel_path_pedestrian", "bridge_path_pedestrian", "bridge_path_pedestrian_casing", "highway-name-path"];
 const lookOrig = {};
 let lookOn = null;
-function applyLook(on) {
-  if (on === lookOn || !map.getLayer("hillshade")) return;
-  lookOn = on;
-  for (const [id, prop, v] of LOOK) {
+function applyLook(name) {
+  if (name === lookOn || !map.getLayer("hillshade")) return;
+  lookOn = name;
+  const want = new Map((name === "outdoor" ? LOOK : name === "roads" ? ROADS_LOOK : []).map(([id, prop, v]) => [id + "|" + prop, v]));
+  for (const [id, prop] of [...LOOK, ...ROADS_LOOK]) {
     if (!map.getLayer(id)) continue;
     const k = id + "|" + prop;
     if (!(k in lookOrig)) lookOrig[k] = map.getPaintProperty(id, prop);
-    map.setPaintProperty(id, prop, on ? v : lookOrig[k]);
+    map.setPaintProperty(id, prop, want.has(k) ? want.get(k) : lookOrig[k]);
   }
 }
 function applyLayers() {
   const vec = isVec(), out = state.base === "outdoor";
-  applyLook(out);
+  applyLook(state.base);
   for (const id of vectorLayerIds) setVis(id, vec && !(out && OUT_HIDE.includes(id)));
   for (const id of ["paths-track", "paths-foot"]) setVis(id, vec && $("paths").checked);
   $("row-paths").classList.toggle("off", !vec);
@@ -969,7 +1115,7 @@ function applyLayers() {
   $("row-contours").classList.toggle("off", !vec); $("row-hillshade").classList.toggle("off", !vec);
   for (const id of ["streams-line", "streams-hit", "streams-label"]) setVis(id, $("streams").checked);
   setVis("pois", $("pois").checked);
-  setVis("meet", $("meet").checked); setVis("parking", vec && $("meet").checked);
+  setVis("meet", $("meet").checked); setVis("parking", vec && $("meet").checked); setVis("plots", $("meet").checked);
   for (const id of ["trails-casing", "trails-line", "trails-int", "trails-hl", "trails-hit", "trails-label"]) setVis(id, $("trails").checked);
   for (const id of ["zones-fill", "zones-line", "zones-label"]) setVis(id, $("zones").checked);
   radarToggle($("radar").checked);
@@ -985,7 +1131,7 @@ function saveLayers() { store.set("hf_layers", { base: state.base, basins: state
 {
   const saved = store.get("hf_layers");
   if (saved) {
-    if (["outdoor", "vector", "ihm", "otm"].includes(saved.base)) state.base = saved.base;
+    if (["outdoor", "roads", "vector", "ihm", "otm"].includes(saved.base)) state.base = saved.base;
     if (["", "main", "sub"].includes(saved.basins)) state.basins = saved.basins;
     for (const id of SWITCHES) if (typeof saved.sw?.[id] === "boolean") $(id).checked = saved.sw[id];
     for (const key of ["base", "basins"]) document.querySelectorAll(`.layers .seg[data-key="${key}"] button`).forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === state[key])));
@@ -1031,6 +1177,8 @@ map.on("click", e => {
   const q = (layers) => map.queryRenderedFeatures(e.point, { layers: layers.filter(l => map.getLayer(l) && map.getLayoutProperty(l, "visibility") !== "none") });
   const mt = q(["meet"])[0];
   if (mt) return selectPlace("נקודת מפגש וחניה", mt.properties.name, mt.properties.addr, mt.geometry.coordinates);
+  const pl = q(["plots"])[0];
+  if (pl) return selectPlace(pl.properties.th ? "תחילת שביל" : "חניון", pl.properties.name, pl.properties.fee ? "בתשלום" : "", pl.geometry.coordinates);
   const pk = q(["parking"])[0];
   if (pk) return selectPlace("חניה", pk.properties["name:he"] || pk.properties.name || "חניה", "", pk.geometry.coordinates);
   const poi = q(["pois"])[0];
@@ -1205,48 +1353,73 @@ function tilesFor(b, z0, z1) {
   for (let z = z0; z <= z1; z++) for (let x = tx(b.getWest(), z); x <= tx(b.getEast(), z); x++) for (let y = ty(b.getNorth(), z); y <= ty(b.getSouth(), z); y++) out.push([z, x, y]);
   return out;
 }
-function offlineUrls() {
-  const b = map.getBounds(), urls = [];
+// everything besides map tiles that the page needs with no network: data, scripts, fonts for labels, icons
+function offlineExtras() {
+  const urls = ["./", "index.html", "planner.js?v=11", "manifest.webmanifest", "icon.png", "data/ims.json",
+    ...["streams", "basins_main", "basins_main_labels", "basins_sub", "basins_sub_labels", "pois", "trails", "zones", "meet", "parking"].map(n => `data/${n}.js`)];
+  for (const sc of document.querySelectorAll("script[src], link[rel=stylesheet][href]")) urls.push(sc.src || sc.href);
+  const st = map.getStyle(), gl = st?.glyphs;
+  if (gl) for (const f of ["Noto Sans Regular", "Noto Sans Bold", "Noto Sans Italic"])
+    for (const r of ["0-255", "256-511", "1280-1535", "1536-1791", "8192-8447", "65024-65279"]) urls.push(gl.replace("{fontstack}", encodeURIComponent(f)).replace("{range}", r));
+  if (typeof st?.sprite === "string") for (const x of ["", "@2x"]) for (const e of [".json", ".png"]) urls.push(st.sprite + x + e);
+  return urls;
+}
+const ISRAEL = new maplibregl.LngLatBounds([34.2, 29.45], [35.95, 33.4]);
+function offlineUrls(b = map.getBounds(), vMax = 14, dMax = 12, rMax = 15) {
+  const urls = [];
   const vt = map.getSource("openmaptiles")?.tiles?.[0];
   const fill = (t, [z, x, y]) => t.replace("{z}", z).replace("{x}", x).replace("{y}", y);
-  if (vt) for (const t of tilesFor(b, 6, 14)) urls.push(fill(vt, t));
-  for (const t of tilesFor(b, 6, 12)) urls.push(fill("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png", t));
-  if (state.base !== "vector") for (const t of tilesFor(b, 8, 15)) urls.push(fill(RASTERS[state.base].tiles[0], t));
+  if (vt) for (const t of tilesFor(b, 6, vMax)) urls.push(fill(vt, t));
+  for (const t of tilesFor(b, 6, dMax)) urls.push(fill("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png", t));
+  if (state.base !== "vector" && state.base !== "outdoor" && RASTERS[state.base]) for (const t of tilesFor(b, 8, rMax)) urls.push(fill(RASTERS[state.base].tiles[0], t));
   return urls;
 }
 async function offlineStatus() {
-  if (!("caches" in window)) { $("off-status").textContent = "הדפדפן לא תומך בשמירה לאופליין."; $("off-save").disabled = true; return; }
+  if (!("caches" in window)) { $("off-status").textContent = "הדפדפן לא תומך בשמירה לאופליין."; $("off-save").disabled = $("off-all").disabled = true; return; }
   const n = (await (await caches.open(TILE_CACHE)).keys()).length;
-  $("off-status").textContent = n ? `שמורים ${n.toLocaleString("he-IL")} אריחי מפה. המפה, הנתונים והתחזית האחרונה זמינים גם בלי רשת.` : "שומר אוטומטית את מה שראיתם. לשטח בלי קליטה: התמקדו על אזור הטיול ולחצו שמירה.";
+  let q = "";
+  try { const e = await navigator.storage?.estimate?.(); if (e?.quota) q = ` · מקום פנוי במכשיר לאתר: כ-${Math.round((e.quota - e.usage) / 1e9 * 10) / 10}GB`; } catch {}
+  $("off-status").textContent = (n ? `שמורים ${n.toLocaleString("he-IL")} אריחי מפה.` : "עדיין לא נשמרו אזורים.") + q;
   $("off-del").hidden = !n;
 }
-let offPending = null;
-$("off-save").addEventListener("click", async () => {
-  const btn = $("off-save");
-  if (!offPending) {
-    const urls = offlineUrls();
-    if (urls.length > 9000) { $("off-status").textContent = `האזור גדול מדי (${urls.length.toLocaleString("he-IL")} אריחים). התקרבו לאזור הטיול ונסו שוב.`; return; }
-    offPending = urls;
-    btn.textContent = `לאשר הורדה של כ-${Math.max(1, Math.round(urls.length * 0.035))}MB?`;
-    setTimeout(() => { if (offPending === urls) { offPending = null; btn.textContent = "שמירת האזור המוצג לאופליין"; } }, 8000);
-    return;
-  }
-  const urls = offPending; offPending = null; btn.disabled = true;
-  const cache = await caches.open(TILE_CACHE);
-  let done = 0, fail = 0, k = 0;
-  const work = async () => {
-    while (k < urls.length) {
-      const u = urls[k++];
-      try { if (!(await cache.match(u))) { const r = await fetch(u, { mode: "cors" }); if (r.ok) await cache.put(u, r); else if (r.status !== 404) fail++; } } catch { fail++; }
-      if (++done % 25 === 0) btn.textContent = `מוריד… ${Math.round(100 * done / urls.length)}%`;
+navigator.storage?.persist?.().catch(() => {});   // ask the browser not to clear the saved maps
+// two-step download button: first tap shows the size, second tap (within 8 s) starts
+function offButton(id, label, make) {
+  const btn = $(id); let pending = null;
+  btn.addEventListener("click", async () => {
+    if (!pending) {
+      const urls = make(); if (!urls) return;
+      pending = urls;
+      btn.textContent = `לאשר הורדה של כ-${Math.max(1, Math.round(urls.length * 0.03))}MB?`;
+      setTimeout(() => { if (pending === urls) { pending = null; btn.textContent = label; } }, 8000);
+      return;
     }
-  };
-  await Promise.all(Array.from({ length: 6 }, work));
-  for (const n of ["streams", "basins_main", "basins_main_labels", "pois", "trails", "zones"]) fetch(`data/${n}.js`).catch(() => {});
-  btn.disabled = false; btn.textContent = "שמירת האזור המוצג לאופליין";
-  await offlineStatus();
-  if (fail) $("off-status").textContent += ` (${fail} אריחים נכשלו, נסו שוב)`;
+    const urls = [...pending, ...offlineExtras()]; pending = null;
+    $("off-save").disabled = $("off-all").disabled = true;
+    const tiles = await caches.open(TILE_CACHE);
+    let done = 0, fail = 0, k = 0;
+    const work = async () => {
+      while (k < urls.length) {
+        const u = urls[k++], same = u.startsWith(location.origin) || !/^https?:/.test(u);
+        try {
+          if (same) await fetch(u, { cache: "reload" });                       // the service worker keeps a copy
+          else if (!(await caches.match(u))) { const r = await fetch(u, { mode: "cors" }); if (r.ok) await tiles.put(u, r); else if (r.status !== 404) fail++; }
+        } catch { fail++; }
+        if (++done % 25 === 0) btn.textContent = `מוריד… ${Math.round(100 * done / urls.length)}%`;
+      }
+    };
+    await Promise.all(Array.from({ length: 6 }, work));
+    $("off-save").disabled = $("off-all").disabled = false; btn.textContent = label;
+    await offlineStatus();
+    $("off-status").textContent = (fail ? `${fail} קבצים נכשלו, לחצו שוב להשלמה. ` : "נשמר. ") + $("off-status").textContent;
+  });
+}
+offButton("off-save", "שמירת האזור המוצג (פירוט מלא)", () => {
+  const urls = offlineUrls();
+  if (urls.length > 12000) { $("off-status").textContent = `האזור גדול מדי (${urls.length.toLocaleString("he-IL")} אריחים). התקרבו לאזור הטיול ונסו שוב.`; return null; }
+  return urls;
 });
+offButton("off-all", "שמירת כל הארץ (מבט כללי)", () => offlineUrls(ISRAEL, 12, 11, 11));
 $("off-del").addEventListener("click", async () => { await caches.delete(TILE_CACHE); offlineStatus(); });
 $("layers-btn").addEventListener("click", () => { if ($("layers").classList.contains("open")) offlineStatus(); });
 
@@ -1266,6 +1439,6 @@ window.HF = { map, store, loadData, buildIndex, fitTo, closeCard, toggleLayers, 
   hideHint };
 }
 </script>
-<script src="planner.js"></script>
+<script src="planner.js?v=11"></script>
 </body>
 </html>

@@ -81,7 +81,18 @@
   .who button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 12px; font-size: 13px; }
   .who button[aria-pressed=true] { background: var(--ink); color: #fff; border-color: var(--ink); }
   #trip-btn[aria-expanded=true] { background: var(--ink); color: #fff; }
-  @media (max-width: 640px) { .tp { top: auto; bottom: 0; right: 0; left: 0; width: auto; max-height: 88%; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); } }`;
+  .tp .grab { display: none; flex: none; width: 100%; height: 20px; border: 0; background: none; position: relative; padding: 0; margin-bottom: -8px; }
+  .tp .grab::after { content: ""; position: absolute; left: 50%; top: 8px; width: 40px; height: 5px; margin-left: -20px; border-radius: 99px; background: rgba(17,24,39,.22); }
+  .tp .peekline { display: none; }
+  @media (max-width: 640px) {
+    .tp { top: auto; bottom: 0; right: 0; left: 0; width: auto; max-height: none; height: calc(100dvh - 70px - env(safe-area-inset-top)); border-radius: 18px 18px 0 0;
+          padding-bottom: env(safe-area-inset-bottom); transition: height .28s cubic-bezier(.2,.8,.2,1); }
+    .tp .grab { display: block; }
+    .tp[data-sheet="half"] { height: 46dvh; }
+    .tp[data-sheet="peek"] { height: calc(96px + env(safe-area-inset-bottom)); }
+    .tp[data-sheet="peek"] .tp-b { overflow: hidden; }
+    .tp[data-sheet="peek"] .peekline { display: block; font-size: 12px; color: var(--muted); padding: 0 16px; }
+  }`;
   document.head.append(css);
 
   // ---------------- helpers ----------------
@@ -111,7 +122,7 @@
   const hav = (a, b) => { const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) / 2 * r), y = (b.lat - a.lat) * r; return 6371 * Math.hypot(x, y); };
 
   // ---------------- plan state ----------------
-  const blank = () => ({ v: 1, id: uid(), title: "", date: todayStr(), time: "07:00", dest: null, meet: null, merge: true, margin: 15,
+  const blank = () => ({ v: 1, id: uid(), title: "", date: todayStr(), time: "07:00", dest: null, meet: null, merge: true, margin: 15, tolls: false, safe: true,
     people: [{ id: uid(), name: "", from: null, car: true, seats: 4, ride: "", at: null, cont: null, drv: "" }] });
   let plan = null, result = null, me = "", view = "edit";   // view: list | edit | result
 
@@ -260,6 +271,69 @@
     } catch { return null; }
   }
 
+  // ---------------- exact routes per car (Valhalla: can avoid toll roads and areas) ----------------
+  const VALHALLA = "https://valhalla1.openstreetmap.de/route";
+  // centres of Palestinian towns (Area A) that a route should not pass through: [name, lat, lng, radius km]
+  const PAL = [["ג׳נין", 32.461, 35.295, 2.2], ["שכם", 32.221, 35.254, 2.6], ["טול כרם", 32.31, 35.029, 1.8], ["קלקיליה", 32.19, 34.971, 1.6],
+    ["רמאללה", 31.904, 35.203, 2.2], ["אל בירה", 31.91, 35.216, 1.6], ["בית לחם", 31.705, 35.202, 1.6], ["בית ג׳אלה", 31.715, 35.187, 1.1],
+    ["בית סאחור", 31.701, 35.226, 1.1], ["חברון", 31.532, 35.095, 2.4], ["יריחו", 31.866, 35.45, 1.6], ["טובאס", 32.321, 35.37, 1.2],
+    ["סלפית", 32.084, 35.181, 1.1], ["יטא", 31.448, 35.09, 1.6], ["דורא", 31.507, 35.028, 1.4], ["חלחול", 31.58, 35.099, 1.3],
+    ["בני נעים", 31.516, 35.164, 1.2], ["קבאטיה", 32.41, 35.281, 1.2], ["ענבתא", 32.307, 35.118, 0.9], ["חווארה", 32.153, 35.256, 0.8],
+    ["אל עיזריה", 31.771, 35.266, 1], ["אבו דיס", 31.762, 35.262, 0.9], ["בית אומר", 31.62, 35.104, 0.9], ["סינג׳יל", 32.032, 35.264, 0.7]];
+  function decode6(str) {
+    const out = []; let i = 0, lat = 0, lng = 0;
+    const next = () => { let r = 0, sh = 0, b; do { b = str.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5; } while (b >= 32); return r & 1 ? ~(r >> 1) : r >> 1; };
+    while (i < str.length) { lat += next(); lng += next(); out.push([lng / 1e6, lat / 1e6]); }
+    return out;
+  }
+  async function vRoute(points, exclude) {
+    const q = { locations: points.map(p => ({ lat: p.lat, lon: p.lng, type: "break" })), costing: "auto", units: "km",
+      costing_options: { auto: { use_tolls: plan.tolls ? 0 : 0.5 } }, directions_options: { units: "km", narrative: false } };
+    if (exclude?.length) q.exclude_polygons = exclude;
+    try {
+      const r = await fetch(`${VALHALLA}?json=${encodeURIComponent(JSON.stringify(q))}`); if (!r.ok) return null;
+      const j = await r.json(), legs = j.trip?.legs; if (!legs) return null;
+      return { legs: legs.map(l => l.summary.time), geom: legs.flatMap(l => decode6(l.shape)), toll: legs.some(l => l.summary.has_toll) };
+    } catch { return null; }
+  }
+  const dangerHits = g => PAL.filter(([, la, ln, rk]) => g.some(([x, y], i) => i % 3 === 0 && hav({ lat: y, lng: x }, { lat: la, lng: ln }) < rk));
+  const square = (la, ln, km) => { const d = km / 2 / 111, e = km / 2 / 95; return [[ln - e, la - d], [ln + e, la - d], [ln + e, la + d], [ln - e, la + d], [ln - e, la - d]]; };
+  async function safeRoute(points) {
+    let r = await vRoute(points);
+    if (!r || plan.safe === false) return r;
+    let hits = dangerHits(r.geom);
+    if (!hits.length) return r;
+    // the public server allows only 10 km of excluded perimeter: block the town centres the route crosses
+    const ex = hits.length === 1 ? [square(hits[0][1], hits[0][2], 2.4)] : hits.slice(0, 2).map(hh => square(hh[1], hh[2], 1.2));
+    const r2 = await vRoute(points, ex);
+    if (r2) { r2.danger = dangerHits(r2.geom).map(x => x[0]); return r2; }
+    r.danger = hits.map(x => x[0]); return r;
+  }
+  // replace the estimated times with the exact routes, then recompute every time backwards from the arrival
+  async function refine(r) {
+    const k = 1 + plan.margin / 100, notes = new Set(), tolls = [];
+    if (r.onward) {
+      const o = await safeRoute([plan.meet, plan.dest]);
+      if (o) { r.onward.drive = o.legs[0] * k; r.onward.geom = o.geom; o.danger?.forEach(x => notes.add(x)); if (o.toll) tolls.push("הדרך מהמפגש"); }
+      r.tTarget = new Date(+r.arrive - r.onward.drive * 1000 - MEET_MIN * 60e3);
+      r.onward.leave = new Date(+r.tTarget + MEET_MIN * 60e3);
+    }
+    let ok = 0;
+    for (const c of r.cars) {
+      const v = await safeRoute([c.d.from, ...c.seq.map(x => x.at), c.direct || !plan.meet ? plan.dest : plan.meet]);
+      c.end = c.direct || !plan.meet ? r.arrive : r.tTarget;
+      if (!v) { continue; }
+      ok++; c.geom = v.geom; v.danger?.forEach(x => notes.add(x)); if (v.toll) tolls.push(`הרכב של ${nm(c.d)}`);
+      let t = +c.end;
+      for (let i = c.seq.length - 1; i >= 0; i--) { t -= v.legs[i + 1] * k * 1000; c.seq[i].time = new Date(t); t -= PICK_MIN * 60e3; }
+      t -= v.legs[0] * k * 1000;
+      c.depart = new Date(t); c.drive = (+c.end - t) / 1000;
+    }
+    r.refined = ok === r.cars.length;
+    if (notes.size) r.warn.push(`המסלול עדיין עובר ליד / בתוך: ${[...notes].join(", ")}. בדקו בוויז (שנמנע מאזורים מסוכנים) או בחרו נקודת מפגש אחרת.`);
+    if (tolls.length) r.warn.push(plan.tolls ? `לא נמצאה דרך בלי אגרה עבור: ${tolls.join(", ")}.` : `עובר בכביש אגרה (כביש 6 / מנהרות הכרמל): ${tolls.join(", ")}. אפשר לסמן "בלי כבישי אגרה".`);
+  }
+
   // ---------------- the plan ----------------
   async function compute() {
     const P = plan.people.filter(p => p.from);
@@ -275,10 +349,14 @@
     for (const p of P) { add("from:" + p.id, p.from); if (p.at) add("at:" + p.id, p.at); }
     const iDest = add("dest", plan.dest);
     const iMeet = plan.meet ? add("meet", plan.meet) : -1;
-    const meetList = (await HF.loadData("meet").catch(() => HF.emptyFC())).features.map(f => ({ name: f.properties.name, lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] }));
-    // only meeting points roughly between the participants and the target are worth checking
+    // places to meet / leave a car: the curated meeting points + car parks from OSM (hiking ones preferred)
+    const ptOf = f => ({ name: f.properties.name, lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] });
+    const meetList = [...(await HF.loadData("meet").catch(() => HF.emptyFC())).features.map(ptOf),
+      ...(await HF.loadData("parking").catch(() => HF.emptyFC())).features.filter(f => !f.properties.th).map(f => ({ ...ptOf(f), park: f.properties.k }))];
+    // only places roughly between a participant and the target are worth checking
     const T = plan.meet || plan.dest;
-    const cands = meetList.filter(m => P.some(p => hav(p.from, m) + hav(m, T) < hav(p.from, T) * 1.25 + 4)).slice(0, 40);
+    const cands = meetList.map(m => ({ m, d: Math.min(...P.map(p => hav(p.from, m) + hav(m, T) - hav(p.from, T))) + (m.park === "c" ? 1.5 : 0) }))
+      .filter(x => x.d < 6).sort((a, b) => a.d - b.d).slice(0, 45).map(x => x.m);
     for (const m of cands) add("cand:" + m.name, m);
     const { dur, est } = await table(pts);
     if (est) warn.push("שירות זמני הנסיעה לא זמין כרגע. הזמנים מחושבים לפי מרחק ועלולים להיות לא מדויקים.");
@@ -339,7 +417,7 @@
       for (let i = c.stops.length - 1; i >= 0; i--) {
         const s = c.stops[i], at = pickIdx(s);
         t -= D(at, cur) * 1000;
-        seq.unshift({ p: s, time: new Date(t), at: s.at || s.from });
+        seq.unshift({ p: s, time: new Date(t), at: s.at || s.from, reach: s.at ? D(idx.get("from:" + s.id), at) : 0 });
         t -= PICK_MIN * 60e3; cur = at;
       }
       t -= D(idx.get("from:" + c.d.id), cur) * 1000;
@@ -359,6 +437,29 @@
           if (extra < 5 * 60 && reach < 40 * 60 && (!bestM || extra + reach * 0.3 < bestM.score)) bestM = { m, score: extra + reach * 0.3, save: viaHome - direct - extra, reach };
         }
         if (bestM && bestM.save > 8 * 60) tips.push({ p: s.p, m: bestM.m, txt: `${s.p.name || "?"} יכול/ה להגיע ל${bestM.m.name} (כ-${durTxt(bestM.reach)} ממנו/ה) ולחסוך ל${c.d.name || "נהג"} כ-${durTxt(bestM.save)} עקיפה.` });
+      }
+    }
+
+    // a driver can leave the car at a car park on another car's way and continue with them: one car less
+    if (cars.length >= 2) {
+      const done = new Set();
+      for (const A of cars) {
+        if (A.d.via || done.has(A)) continue;
+        const hA = idx.get("from:" + A.d.id), soloA = D(hA, A.iT);
+        let best = null;
+        for (const B of cars) {
+          if (B === A || done.has(B) || B.direct !== A.direct || B.seats - B.stops.length < 1 + A.stops.length) continue;
+          const hB = idx.get("from:" + B.d.id), base = D(hB, B.iT);
+          for (const m of cands) {
+            const im = idx.get("cand:" + m.name), extra = D(hB, im) + PICK_MIN * 60 + D(im, B.iT) - base, reach = D(hA, im);
+            if (extra < 9 * 60 && reach < soloA * 0.6 && (!best || extra + reach * 0.15 < best.score)) best = { B, m, extra, reach, score: extra + reach * 0.15 };
+          }
+        }
+        if (best && !A.stops.length) {
+          done.add(A); done.add(best.B);
+          tips.push({ txt: `${A.d.name || "נהג"} יכול/ה להחנות ב${best.m.name} (${durTxt(best.reach)} נסיעה) ולהמשיך ברכב של ${best.B.d.name || "נהג"}, שזה מוסיף לו/ה רק ${durTxt(best.extra)}. רכב אחד פחות בדרך.`,
+            apply: () => { A.d.car = false; A.d.ride = best.B.d.id; A.d.at = { name: best.m.name, lat: best.m.lat, lng: best.m.lng }; A.d.self = true; }, label: "לעשות כך" });
+        }
       }
     }
 
@@ -397,11 +498,13 @@
 
   // ---------------- text for sharing ----------------
   const nm = p => p?.name || "משתתף";
+  // someone who gets to the pickup point by themselves leaves home this long before (+5 min to park / walk)
+  const leaveOf = s => new Date(+s.time - (s.reach || 0) * 1000 - 5 * 60e3);
   function personPlan(r, pid) {
     for (const c of r.cars) {
       if (c.d.id === pid) return { role: "driver", c, time: c.depart, where: c.d.from, next: c.seq[0]?.at || (c.direct ? plan.dest : plan.meet || plan.dest) };
       const s = c.seq.find(s => s.p.id === pid);
-      if (s) return { role: "pass", c, s, time: s.time, where: s.at };
+      if (s) return { role: "pass", c, s, time: s.reach ? leaveOf(s) : s.time, where: s.reach ? s.p.from : s.at, pick: s };
     }
     return null;
   }
@@ -413,7 +516,7 @@
     L.push("");
     for (const c of r.cars) {
       L.push(`רכב של ${nm(c.d)}: יציאה ${hhmm(c.depart)} מ${c.d.from.name}`);
-      for (const s of c.seq) L.push(`  ${hhmm(s.time)} איסוף ${nm(s.p)} ב${s.at.name}`);
+      for (const s of c.seq) L.push(`  ${hhmm(s.time)} איסוף ${nm(s.p)} ב${s.at.name}${s.reach ? ` (${nm(s.p)} יוצא/ת מהבית ${hhmm(leaveOf(s))})` : ""}`);
       L.push(`  ${hhmm(c.end)} ${plan.meet && !c.direct ? "מפגש ב" + plan.meet.name : "הגעה ל" + plan.dest.name + (plan.meet ? " (ישירות, בלי המפגש)" : "")}`);
     }
     if (r.onward) {
@@ -477,11 +580,11 @@
     pt(plan.dest, "#111827", plan.dest.name);
     map.getSource("trip").setData({ type: "FeatureCollection", features: feats });
     const b = new maplibregl.LngLatBounds(); feats.forEach(f => b.extend(f.geometry.coordinates));
-    map.fitBounds(b, { padding: innerWidth > 640 ? { top: 80, bottom: 60, left: 60, right: 430 } : { top: 70, bottom: innerHeight * 0.6, left: 30, right: 30 }, maxZoom: 12, duration: 700 });
+    map.fitBounds(b, { padding: innerWidth > 640 ? { top: 80, bottom: 60, left: 60, right: 430 } : { top: 70, bottom: innerHeight * 0.5, left: 30, right: 30 }, maxZoom: 12, duration: 700 });
     // road geometry, one car at a time (the public routing server asks for gentle use)
     for (const c of [...r.cars, ...(r.onward ? [{ onward: 1 }] : [])]) {
       const pts = c.onward ? [plan.meet, plan.dest] : [c.d.from, ...c.seq.map(s => s.at), c.direct ? plan.dest : T];
-      const g = await routeLine(pts);
+      const g = c.onward ? (r.onward.geom ? { type: "LineString", coordinates: r.onward.geom } : await routeLine(pts)) : c.geom ? { type: "LineString", coordinates: c.geom } : await routeLine(pts);
       if (g) { feats.unshift({ type: "Feature", properties: { c: c.onward ? "#111827" : c.color }, geometry: g }); map.getSource("trip")?.setData({ type: "FeatureCollection", features: feats }); }
     }
   }
@@ -490,6 +593,30 @@
   // ---------------- UI ----------------
   const panel = h("aside", { class: "tp glass", id: "tp", "aria-label": "נסיעה משותפת" });
   document.body.append(panel);
+  // mobile: swipe the panel between full / half / header-only, so the route on the map can be seen (and screenshotted)
+  const ORDER = ["peek", "half", "full"];
+  const sheet = s => { panel.dataset.sheet = s; };
+  (() => {
+    let y0 = 0, dy = 0, mine = false, body = null;
+    panel.addEventListener("touchstart", e => {
+      if (innerWidth > 640) return;
+      y0 = e.touches[0].clientY; dy = 0; body = e.target.closest(".tp-b");
+      mine = !body || panel.dataset.sheet !== "full" || body.scrollTop <= 0;
+    }, { passive: true });
+    panel.addEventListener("touchmove", e => {
+      if (!mine || innerWidth > 640) return;
+      dy = e.touches[0].clientY - y0;
+      if (body && panel.dataset.sheet === "full" && dy < 0) { mine = false; return; }   // scrolling the list up
+      if (e.target.closest("input, select")) return;
+      e.preventDefault();
+    }, { passive: false });
+    panel.addEventListener("touchend", () => {
+      if (!mine || Math.abs(dy) < 40) return;
+      const i = ORDER.indexOf(panel.dataset.sheet || "full");
+      sheet(ORDER[Math.max(0, Math.min(2, i + (dy < 0 ? 1 : -1)))]);
+      mine = false;
+    });
+  })();
   const btn = $("trip-btn");
   btn.setAttribute("aria-expanded", "false");
   btn.addEventListener("click", () => panel.classList.contains("open") ? close() : open());
@@ -514,7 +641,8 @@
   function fixSvg() { panel.querySelectorAll(".close svg").forEach(s => { s.setAttribute("viewBox", "0 0 14 14"); s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "2"); s.setAttribute("stroke-linecap", "round"); s.style.cssText = "width:12px;height:12px"; }); }
 
   function render() {
-    panel.replaceChildren();
+    panel.replaceChildren(h("button", { class: "grab", type: "button", "aria-label": "הגדלה / הקטנה", onclick: () => { const i = ORDER.indexOf(panel.dataset.sheet || "full"); sheet(ORDER[(i + 1) % 3]); } }));
+    sheet(view === "result" ? "half" : "full");
     if (view === "list") renderList(); else if (view === "result") renderResult(); else renderEdit();
     fixSvg();
   }
@@ -551,6 +679,9 @@
       h("h4", {}, "משתתפים"),
       people,
       h("button", { class: "ghost", type: "button", onclick: () => { p.people.push({ id: uid(), name: "", from: null, car: false, seats: 4, ride: "", at: null, cont: null, drv: "" }); drawPeople(); } }, "+ הוספת משתתף"),
+      h("h4", {}, "העדפות דרך"),
+      h("label", { style: "display:flex;gap:8px;align-items:center;font-size:14px;margin:4px 0" }, h("input", { type: "checkbox", class: "chk", checked: !!p.tolls, onchange: e => p.tolls = e.target.checked }), "בלי כבישי אגרה (כביש 6, מנהרות הכרמל)"),
+      h("label", { style: "display:flex;gap:8px;align-items:center;font-size:14px;margin:4px 0" }, h("input", { type: "checkbox", class: "chk", checked: p.safe !== false, onchange: e => p.safe = e.target.checked }), "לא לעבור בתוך ערים פלסטיניות (שטח A)"),
       h("h4", {}, "מרווח לפקקים"),
       h("select", { onchange: e => p.margin = +e.target.value }, ...[0, 10, 15, 25, 40].map(v => h("option", { value: v, selected: v === p.margin }, v ? `+${v}% לזמני הנסיעה` : "בלי מרווח"))),
       h("button", { class: "primary", type: "button", onclick: () => { savePlan(); view = "result"; render(); run(); } }, "חישוב תוכנית"),
@@ -591,7 +722,7 @@
   async function run() {
     const box = $("tp-res"); if (!box) return;
     box.replaceChildren(h("div", { class: "empty" }, "מחשב מסלולים וזמנים…"));
-    try { result = await compute(); } catch (e) { result = { error: "החישוב נכשל. בדקו חיבור לרשת ונסו שוב." }; }
+    try { result = await compute(); if (!result.error) await refine(result); } catch (e) { result = { error: "החישוב נכשל. בדקו חיבור לרשת ונסו שוב." }; }
     renderResultBody();
   }
 
@@ -599,7 +730,7 @@
     panel.append(header(h("div", { style: "flex:1;min-width:0" },
       h("div", { style: "font-size:19px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, plan.title || plan.dest?.name || "טיול"),
       h("div", { style: "font-size:12px;color:var(--muted)" }, `${plan.dest?.name || ""} · ${dayTxt(plan.date)} · הגעה ${plan.time}`))));
-    panel.append(h("div", { class: "tp-b" }, h("div", { id: "tp-res", class: "res" })));
+    panel.append(h("div", { class: "peekline" }, "החליקו למעלה לזמנים ולפרטים"), h("div", { class: "tp-b" }, h("div", { id: "tp-res", class: "res" })));
   }
 
   function renderResultBody() {
@@ -613,12 +744,14 @@
       h("div", { class: "who" }, ...everyone.map(p => h("button", { type: "button", "aria-pressed": String(me === p.id), onclick: () => { me = me === p.id ? "" : p.id; store.set("hf_me_" + plan.id, me); renderResultBody(); } }, nm(p)))));
     const pp = me && personPlan(r, me);
     if (pp) {
-      const target = pp.role === "driver" ? pp.next : pp.where;
+      const self = pp.role === "pass" && pp.pick?.reach;
+      const target = pp.role === "driver" ? pp.next : self ? pp.pick.at : pp.where;
       box.append(h("div", { class: "me" },
-        h("div", { style: "font-size:13px;opacity:.8" }, pp.role === "driver" ? "יציאה מהבית" : "להיות מוכנים לאיסוף"),
+        h("div", { style: "font-size:13px;opacity:.8" }, pp.role === "driver" || self ? "יציאה מהבית" : "להיות מוכנים לאיסוף"),
         h("div", { class: "big" }, hhmm(pp.time)),
         h("div", { class: "sub" }, pp.role === "driver"
           ? `מ${pp.where.name}${pp.c.seq.length ? ` · אוספים: ${pp.c.seq.map(s => nm(s.p)).join(", ")}` : ""} · ${plan.meet && !pp.c.direct ? "מפגש ב" + plan.meet.name + " " + hhmm(r.tTarget) : "הגעה " + plan.time}`
+          : self ? `נוסעים לבד ל${pp.pick.at.name} וחונים שם · ${nm(pp.c.d)} אוסף/ת אותך ב-${hhmm(pp.pick.time)}`
           : `ב${pp.where.name} · ${nm(pp.c.d)} אוסף/ת אותך`),
         h("div", { class: "acts" },
           h("a", { class: "waze", href: HF.wazeUrl(ll(target)), target: "_blank", rel: "noopener" }, "Waze ל" + (target.name.length > 18 ? "נקודה הבאה" : target.name)),
@@ -631,7 +764,7 @@
       box.append(h("div", { class: "car", style: `--c:${c.color}` },
         h("h5", {}, `רכב של ${nm(c.d)}`, h("small", {}, `${c.direct ? "ישירות ליעד · " : ""}${c.seq.length + 1}/${c.seats + 1} · ${durTxt(c.drive)}`)),
         h("div", { class: "stop" }, h("b", {}, hhmm(c.depart)), h("span", {}, `יציאה מ${c.d.from.name}`), h("a", { href: HF.wazeUrl(ll(c.d.from)), target: "_blank", rel: "noopener" }, "Waze")),
-        ...c.seq.map(s => h("div", { class: "stop" }, h("b", {}, hhmm(s.time)), h("span", {}, `איסוף ${nm(s.p)} `, h("span", { class: "w" }, `ב${s.at.name}`)), h("a", { href: HF.wazeUrl(ll(s.at)), target: "_blank", rel: "noopener" }, "Waze"))),
+        ...c.seq.map(s => h("div", { class: "stop" }, h("b", {}, hhmm(s.time)), h("span", {}, `איסוף ${nm(s.p)} `, h("span", { class: "w" }, `ב${s.at.name}${s.reach ? ` (יוצא/ת מהבית ${hhmm(leaveOf(s))} ומגיע/ה לבד)` : ""}`)), h("a", { href: HF.wazeUrl(ll(s.at)), target: "_blank", rel: "noopener" }, "Waze"))),
         h("div", { class: "stop" }, h("b", {}, hhmm(c.end)), h("span", {}, plan.meet && !c.direct ? `מפגש ב${plan.meet.name}` : `הגעה ל${plan.dest.name}`), h("a", { href: HF.wazeUrl(ll(plan.meet && !c.direct ? plan.meet : plan.dest)), target: "_blank", rel: "noopener" }, "Waze"))));
     }
     if (r.onward) {
@@ -659,7 +792,7 @@
       h("button", { type: "button", onclick: e => { savePlan(); e.target.textContent = "נשמר"; } }, "שמירה"));
     box.append(share, h("div", { class: "note" },
       `כל אחד פותח את הקישור, בוחר "מי אני", ומקבל את שעת היציאה שלו וקישור לוויז. "תזכורת ביומן" מוסיפה התראה חצי שעה לפני היציאה וערב לפני. `,
-      r.est ? "" : `זמני נסיעה: OSRM / OpenStreetMap, עם מרווח של ${plan.margin}% לפקקים, ${PICK_MIN} דק׳ לכל איסוף${plan.meet ? ` ו-${MEET_MIN} דק׳ התארגנות במפגש` : ""}.`));
+      r.est ? "" : `מסלולים וזמני נסיעה: ${r.refined ? "Valhalla" : "OSRM"} (מפת OpenStreetMap, בלי פקקים בזמן אמת)${plan.tolls ? ", בלי כבישי אגרה" : ""}${plan.safe !== false ? ", בלי מעבר בערים פלסטיניות" : ""}. מרווח ${plan.margin}% לפקקים, ${PICK_MIN} דק׳ לכל איסוף${plan.meet ? ` ו-${MEET_MIN} דק׳ התארגנות במפגש` : ""}.`));
   }
   const open1 = url => { const a = h("a", { href: url, target: "_blank", rel: "noopener" }); document.body.append(a); a.click(); a.remove(); };
 
