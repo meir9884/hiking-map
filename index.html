@@ -205,11 +205,8 @@ button { cursor: pointer; }
   <section>
     <h3>מפת בסיס</h3>
     <div class="seg" data-key="base">
-      <button data-v="outdoor" aria-pressed="true">מפורטת</button>
+      <button data-v="outdoor" aria-pressed="true">טיולים</button>
       <button data-v="roads" aria-pressed="false">כבישים</button>
-      <button data-v="vector" aria-pressed="false">פשוטה</button>
-      <button data-v="ihm" aria-pressed="false">IHM</button>
-      <button data-v="otm" aria-pressed="false">טופו</button>
     </div>
   </section>
   <section>
@@ -221,7 +218,7 @@ button { cursor: pointer; }
     </div>
   </section>
   <section>
-    <label class="row">שבילים מסומנים (סמ״ש)<input type="checkbox" class="sw" id="trails" checked></label>
+    <label class="row" id="row-trails">שבילים מסומנים (סמ״ש)<input type="checkbox" class="sw" id="trails" checked></label>
     <div class="legend" aria-hidden="true"><span><i style="background:#dc2626"></i>אדום</span><span><i style="background:#2563eb"></i>כחול</span><span><i style="background:#16a34a"></i>ירוק</span><span><i style="background:#111827"></i>שחור</span><span><i style="background:repeating-linear-gradient(90deg,#f97316 0 4px,#2563eb 4px 8px)"></i>שביל ישראל</span></div>
     <label class="row" id="row-paths">שבילים לא מסומנים ודרכי עפר<input type="checkbox" class="sw" id="paths" checked></label>
     <div class="legend" aria-label="מקרא">
@@ -372,6 +369,13 @@ map.on("style.load", () => {
   if (map.getLayer("landcover_sand")) { map.setPaintProperty("landcover_sand", "fill-color", "#e9dfb4"); map.setPaintProperty("landcover_sand", "fill-opacity", 0.25); }
   const firstRoad = layers.find(l => /road|highway|tunnel|bridge/.test(l.id))?.id;
   const firstSymbol = layers.find(l => l.type === "symbol")?.id;
+  // place names: a clear hierarchy, bold cities and towns, crisp white halo
+  const lab = (id, font, size) => { if (!map.getLayer(id)) return; map.setLayoutProperty(id, "text-font", [font]); map.setLayoutProperty(id, "text-size", size);
+    map.setPaintProperty(id, "text-halo-width", 1.8); map.setPaintProperty(id, "text-halo-blur", 0); map.setPaintProperty(id, "text-color", "#1b1b1b"); };
+  lab("label_city_capital", "Noto Sans Bold", ["interpolate", ["linear"], ["zoom"], 6, 14, 9, 18, 12, 24]);
+  lab("label_city", "Noto Sans Bold", ["interpolate", ["linear"], ["zoom"], 6, 12, 9, 16, 12, 21]);
+  lab("label_town", "Noto Sans Bold", ["interpolate", ["linear"], ["zoom"], 7, 11, 10, 13.5, 13, 17]);
+  lab("label_village", "Noto Sans Regular", ["interpolate", ["linear"], ["zoom"], 9, 10.5, 12, 12.5, 15, 15]);
   // small unnamed gullies from the base map only up close
   for (const [id, z] of [["waterway_other", 12], ["waterway_line_label", 13], ["waterway_tunnel", 13]]) if (map.getLayer(id)) map.setLayerZoomRange(id, z, 24);
 
@@ -495,7 +499,11 @@ map.on("style.load", () => {
   map.addSource("pois", { type: "geojson", data: emptyFC() });
   // far away: only named waterfalls, springs, viewpoints and peaks; then every named place; all of them up close
   map.addLayer({ id: "pois", type: "symbol", source: "pois", minzoom: 10,
-    filter: ["step", ["zoom"], ["all", ["==", ["%", ["get", "rank"], 10], 0], ["in", ["get", "c"], ["literal", ["waterfall", "spring", "viewpoint", "peak", "cave"]]]], 12, ["==", ["%", ["get", "rank"], 10], 0], 13.5, true],
+    filter: ["step", ["zoom"],
+      ["all", ["==", ["%", ["get", "rank"], 10], 0], ["in", ["get", "c"], ["literal", ["waterfall"]]]],
+      11.5, ["all", ["==", ["%", ["get", "rank"], 10], 0], ["in", ["get", "c"], ["literal", ["waterfall", "spring", "viewpoint", "peak"]]], ["any", ["!=", ["get", "c"], "peak"], [">=", ["coalesce", ["get", "ele"], 0], 600]]],
+      12.5, ["all", ["==", ["%", ["get", "rank"], 10], 0], ["in", ["get", "c"], ["literal", ["waterfall", "spring", "viewpoint", "peak", "cave", "pool", "ruins", "camp"]]]],
+      13.5, ["==", ["%", ["get", "rank"], 10], 0], 14.5, true],
     layout: { "icon-image": ["concat", "poi-", ["get", "c"]], "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.75, 14, 1],
               "symbol-sort-key": ["get", "rank"], "icon-allow-overlap": false,
               "text-field": ["step", ["zoom"], "", 12.5, ["case", ["all", ["==", ["get", "c"], "peak"], ["has", "ele"]],
@@ -1089,35 +1097,43 @@ function streamKm(fc) {
 }
 function setVis(id, on) { if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none"); }
 // "מפורטת": the vector map restyled like a printed hiking map (strong relief, pale ground, dashed paths)
-const LOOK = [
-  ["background", "background-color", "#efedd9"],
-  ["park", "fill-opacity", 0.1], ["park_outline", "line-opacity", 0],
-  ["landcover_wood", "fill-opacity", 0.3], ["landcover_grass", "fill-opacity", 0.15], ["landcover_sand", "fill-opacity", 0],
-  ["landuse_residential", "fill-opacity", 0.3],
-  ["hillshade", "hillshade-exaggeration", 0.85], ["hillshade", "hillshade-shadow-color", "#36331f"],
-  ["hillshade", "hillshade-highlight-color", "#fffff6"], ["hillshade", "hillshade-accent-color", "#4d4733"],
-  ["contours", "line-color", "rgba(112,98,72,.55)"],
-  ["road_minor_casing", "line-color", "#9b927c"], ["road_secondary_tertiary_casing", "line-color", "#a8832f"],
-  ["road_trunk_primary_casing", "line-color", "#b0562a"], ["road_motorway_casing", "line-color", "#9c3418"],
-  ["road_link_casing", "line-color", "#9b927c"], ["road_service_track_casing", "line-color", "#a39a84"],
-  ["streams-line", "line-color", "#5aa7e8"], ["streams-line", "line-width", ["interpolate", ["linear"], ["zoom"], 7, 0.5, 11, 0.8, 15, 1.4]],
-];
-// "כבישים": a clear road map (green motorways, orange main roads, yellow regional roads, beige towns)
+// both maps share one road palette, in the spirit of Mapy.cz: green motorways, orange main roads,
+// yellow regional roads, white streets; towns in warm beige, forests green, water clear blue
 const ex = (a, b, c) => ["interpolate", ["exponential", 1.2], ["zoom"], 5, 0, 7, a, 12, b, 20, c];
-const ROADS_LOOK = [
+const ROAD_COLORS = [
+  ["road_motorway", "line-color", "#4fb35a"], ["road_motorway_casing", "line-color", "#2c7a35"], ["bridge_motorway", "line-color", "#4fb35a"],
+  ["bridge_motorway_casing", "line-color", "#2c7a35"], ["tunnel_motorway", "line-color", "#a5d8ab"],
+  ["road_motorway_link", "line-color", "#4fb35a"], ["road_motorway_link_casing", "line-color", "#2c7a35"],
+  ["road_trunk_primary", "line-color", "#f5a33f"], ["road_trunk_primary_casing", "line-color", "#bd6a17"], ["bridge_trunk_primary", "line-color", "#f5a33f"],
+  ["bridge_trunk_primary_casing", "line-color", "#bd6a17"],
+  ["road_secondary_tertiary", "line-color", "#ffe066"], ["road_secondary_tertiary_casing", "line-color", "#c5a12b"], ["bridge_secondary_tertiary", "line-color", "#ffe066"],
+  ["road_link", "line-color", "#ffe066"], ["road_link_casing", "line-color", "#c5a12b"],
+  ["road_minor", "line-color", "#ffffff"], ["road_minor_casing", "line-color", "#b7ab92"], ["bridge_street_casing", "line-color", "#b7ab92"],
+  ["road_service_track_casing", "line-color", "#c2b8a1"],
+  ["water", "fill-color", "#9fcbee"], ["waterway_river", "line-color", "#6fb1e6"],
+  ["building", "fill-color", "#dccaa6"], ["building", "fill-outline-color", "#c9b48c"],
+  ["boundary_2", "line-color", "#8a7aa0"],
+];
+// "טיולים": terrain first — strong relief, contours, green forests, pale towns, thinner roads
+const LOOK = [...ROAD_COLORS,
+  ["background", "background-color", "#f3f0e2"],
+  ["park", "fill-color", "#cfe5b6"], ["park", "fill-opacity", 0.22], ["park_outline", "line-opacity", 0],
+  ["landcover_wood", "fill-color", "#a9d18b"], ["landcover_wood", "fill-opacity", 0.5], ["landcover_grass", "fill-opacity", 0.2], ["landcover_sand", "fill-opacity", 0],
+  ["landuse_residential", "fill-color", "#ead8b2"], ["landuse_residential", "fill-opacity", 0.6],
+  ["hillshade", "hillshade-exaggeration", 0.8], ["hillshade", "hillshade-shadow-color", "#3b3624"],
+  ["hillshade", "hillshade-highlight-color", "#fffff8"], ["hillshade", "hillshade-accent-color", "#4d4733"],
+  ["contours", "line-color", "rgba(150,110,60,.5)"],
+  ["streams-line", "line-color", "#4a9fe3"],
+];
+// "כבישים": a clear road & town map — wider roads, solid beige towns, soft relief
+const ROADS_LOOK = [...ROAD_COLORS,
   ["background", "background-color", "#f6f2e6"],
-  ["landuse_residential", "fill-color", "#ead9b6"], ["landuse_residential", "fill-opacity", 0.9],
-  ["building", "fill-color", "#d9c7a2"], ["landcover_wood", "fill-color", "#cfe2b0"], ["landcover_wood", "fill-opacity", 0.55],
-  ["park", "fill-color", "#d6e8bf"], ["park", "fill-opacity", 0.45], ["landcover_sand", "fill-opacity", 0],
-  ["road_motorway", "line-color", "#45ad4f"], ["road_motorway_casing", "line-color", "#2b7a33"], ["road_motorway", "line-width", ex(1.6, 4, 20)],
-  ["bridge_motorway", "line-color", "#45ad4f"], ["tunnel_motorway", "line-color", "#8fd297"],
-  ["road_motorway_link", "line-color", "#45ad4f"], ["road_motorway_link_casing", "line-color", "#2b7a33"],
-  ["road_trunk_primary", "line-color", "#f4a03b"], ["road_trunk_primary_casing", "line-color", "#c06d16"], ["road_trunk_primary", "line-width", ex(1.4, 3.6, 18)],
-  ["bridge_trunk_primary", "line-color", "#f4a03b"],
-  ["road_secondary_tertiary", "line-color", "#ffdf5e"], ["road_secondary_tertiary_casing", "line-color", "#c7a32a"], ["road_secondary_tertiary", "line-width", ex(0.7, 2.6, 14)],
-  ["bridge_secondary_tertiary", "line-color", "#ffdf5e"],
-  ["road_minor", "line-color", "#ffffff"], ["road_minor_casing", "line-color", "#b9ad94"],
-  ["hillshade", "hillshade-exaggeration", 0.3], ["contours", "line-color", "rgba(140,120,90,.3)"],
+  ["landuse_residential", "fill-color", "#ead6ad"], ["landuse_residential", "fill-opacity", 0.9],
+  ["landcover_wood", "fill-color", "#c4e0a8"], ["landcover_wood", "fill-opacity", 0.55], ["landcover_sand", "fill-opacity", 0],
+  ["park", "fill-color", "#d3e8bd"], ["park", "fill-opacity", 0.45],
+  ["road_motorway", "line-width", ex(1.8, 4.4, 20)], ["road_trunk_primary", "line-width", ex(1.5, 3.8, 18)],
+  ["road_secondary_tertiary", "line-width", ex(0.8, 2.8, 14)],
+  ["hillshade", "hillshade-exaggeration", 0.28], ["contours", "line-color", "rgba(150,120,80,.28)"],
 ];
 const OUT_HIDE = ["road_path_pedestrian", "road_service_track", "road_service_track_casing", "tunnel_path_pedestrian", "bridge_path_pedestrian", "bridge_path_pedestrian_casing", "highway-name-path"];
 const lookOrig = {};
@@ -1137,16 +1153,18 @@ function applyLayers() {
   const vec = isVec(), out = state.base === "outdoor";
   applyLook(state.base);
   for (const id of vectorLayerIds) setVis(id, vec && !(out && OUT_HIDE.includes(id)));
-  for (const id of ["paths-track", "paths-foot"]) setVis(id, vec && $("paths").checked);
+  const hike = state.base !== "roads";   // the road map stays clean: no trails, dirt tracks or contours
+  for (const id of ["paths-track", "paths-foot"]) setVis(id, vec && hike && $("paths").checked);
   $("row-paths").classList.toggle("off", !vec);
   setVis("r-ihm", state.base === "ihm"); setVis("r-otm", state.base === "otm");
   setVis("hillshade", vec && $("hillshade").checked);
-  setVis("contours", vec && $("contours").checked); setVis("contour-labels", vec && $("contours").checked);
+  setVis("contours", vec && hike && $("contours").checked); setVis("contour-labels", vec && hike && $("contours").checked);
   $("row-contours").classList.toggle("off", !vec); $("row-hillshade").classList.toggle("off", !vec);
   for (const id of ["streams-line", "streams-hit", "streams-label"]) setVis(id, $("streams").checked);
   setVis("pois", $("pois").checked);
   setVis("meet", $("meet").checked); setVis("parking", vec && $("meet").checked); setVis("plots", $("meet").checked);
-  for (const id of ["trails-casing", "trails-line", "trails-int", "trails-hl", "trails-hit", "trails-label"]) setVis(id, $("trails").checked);
+  for (const id of ["trails-casing", "trails-line", "trails-int", "trails-hl", "trails-hit", "trails-label"]) setVis(id, hike && $("trails").checked);
+  for (const id of ["row-trails", "row-paths", "row-contours"]) $(id)?.classList.toggle("off", !hike);
   for (const id of ["zones-fill", "zones-line", "zones-label"]) setVis(id, $("zones").checked);
   radarToggle($("radar").checked);
   setVis("grid-lines", $("grid").checked); setVis("grid-labels", $("grid").checked);
@@ -1161,7 +1179,7 @@ function saveLayers() { store.set("hf_layers", { base: state.base, basins: state
 {
   const saved = store.get("hf_layers");
   if (saved) {
-    if (["outdoor", "roads", "vector", "ihm", "otm"].includes(saved.base)) state.base = saved.base;
+    if (["outdoor", "roads"].includes(saved.base)) state.base = saved.base;
     if (["", "main", "sub"].includes(saved.basins)) state.basins = saved.basins;
     for (const id of SWITCHES) if (typeof saved.sw?.[id] === "boolean") $(id).checked = saved.sw[id];
     for (const key of ["base", "basins"]) document.querySelectorAll(`.layers .seg[data-key="${key}"] button`).forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === state[key])));
