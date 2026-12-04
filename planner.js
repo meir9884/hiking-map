@@ -30,6 +30,8 @@
   .pl { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 10px; background: #fff; min-height: 40px; padding: 4px 6px 4px 10px; }
   .pl .pn { flex: 1; min-width: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pl .pn.empty { color: var(--faint); }
+  .pl { cursor: pointer; }
+  .pl .plb { color: var(--water); font-size: 13px; font-weight: 600; padding: 0 6px; white-space: nowrap; }
   .pl button, .tp .lnk { border: 0; background: rgba(17,24,39,.06); border-radius: 8px; padding: 6px 9px; font-size: 12px; font-weight: 500; white-space: nowrap; }
   .pick { margin-top: 6px; border: 1px solid var(--line); border-radius: 12px; background: #fff; padding: 8px; }
   .pick .row1 { display: flex; gap: 6px; }
@@ -140,16 +142,34 @@
   setTimeout(() => { api.link = linkFor; api.ics = pid => result && ics(result, pid); });
 
   // ---------------- place picker (meeting points, map POIs, addresses, map tap, GPS) ----------------
+  // the map's own search index (streams, trails, meeting points, POIs) turned into points you can drive to
   let localIndex = null;
   async function localPlaces() {
     if (localIndex) return localIndex;
-    const [meet, pois] = await Promise.all([HF.loadData("meet").catch(() => HF.emptyFC()), HF.loadData("pois").catch(() => HF.emptyFC())]);
-    localIndex = [
-      ...meet.features.map(f => ({ name: f.properties.name, sub: "נקודת מפגש" + (f.properties.addr ? " · " + f.properties.addr : ""), lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], meet: 1 })),
-      ...pois.features.filter(f => f.properties.name).map(f => ({ name: f.properties.name, sub: "במפה", lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] })),
-    ];
-    for (const p of localIndex) p.k = HF.norm(p.name);
-    return localIndex;
+    const idx = await HF.buildIndex(), out = [];
+    const lines = g => g.type === "LineString" ? [g.coordinates] : g.type === "MultiLineString" ? g.coordinates : [];
+    for (const o of idx) {
+      const pr = o.f.properties, g = o.f.geometry, name = pr.name || pr.en;
+      if (!name || !g) continue;
+      let c = null, sub = o.label;
+      if (g.type === "Point") c = g.coordinates;
+      else if (o.t === "stream") { const L = lines(g), last = L[L.length - 1]; c = last?.[last.length - 1]; sub = "נחל · נקודת המוצא (אפשר לדייק במפה)"; }
+      else if (o.t === "trail") { c = lines(g)[0]?.[0]; sub = o.label + " · תחילת השביל"; }
+      if (!c) continue;
+      out.push({ name, sub: o.t === "meet" && pr.addr ? sub + " · " + pr.addr : sub, lng: +c[0].toFixed(6), lat: +c[1].toFixed(6), meet: o.t === "meet" ? 1 : 0, rank: o.t === "meet" ? 0.3 : o.t === "stream" ? 0.2 : 0, keys: o.keys });
+    }
+    return (localIndex = out);
+  }
+  const strip = s => s.replace(/^(נחל|ואדי|עין|הר|חניון|wadi|nahal|ein|mount|mt) /, "");
+  function findLocal(idx, q, n = 8) {
+    const hits = [];
+    for (const p of idx) {
+      let sc = 0;
+      for (const k of p.keys) sc = Math.max(sc, k === q || strip(k) === q ? 4 : k.startsWith(q) || strip(k).startsWith(q) ? 3 : k.includes(" " + q) ? 2 : k.includes(q) ? 1 : 0);
+      if (sc) hits.push([sc + p.rank, p]);
+    }
+    const seen = new Set();
+    return hits.sort((a, b) => b[0] - a[0]).map(x => x[1]).filter(p => { const k = p.name + "|" + p.sub; return !seen.has(k) && seen.add(k); }).slice(0, n);
   }
   let nomBusy = 0;
   async function geocode(q) {
@@ -169,43 +189,49 @@
       return true;
     },
   };
-  function picker(value, onPick, placeholder, { meetFirst = false } = {}) {
+  function picker(value, onPick, placeholder, { meetFirst = false, optional = false } = {}) {
     const wrap = h("div");
     const show = () => {
-      wrap.replaceChildren(h("div", { class: "pl" },
+      wrap.replaceChildren(h("div", { class: "pl", role: "button", tabindex: "0", onclick: openPick, onkeydown: e => { if (e.key === "Enter") openPick(); } },
         h("span", { class: "pn" + (value ? "" : " empty") }, value ? value.name : placeholder),
-        h("button", { type: "button", onclick: openPick }, value ? "שינוי" : "בחירה")));
+        optional && value && h("button", { type: "button", "aria-label": "הסרה", onclick: e => { e.stopPropagation(); set(null); } }, "הסרה"),
+        h("span", { class: "plb" }, value ? "שינוי" : "בחירה")));
     };
     const set = v => { value = v; onPick(v); show(); };
     function openPick() {
-      const inp = h("input", { type: "search", placeholder: "עיר, כתובת, חניון או מקום", enterkeyhint: "search" });
+      const inp = h("input", { type: "search", placeholder: "נחל, חניון, עיר או כתובת", enterkeyhint: "search" });
       const ul = h("ul");
-      const render = list => ul.replaceChildren(...(list.length ? list : [{ none: 1 }]).map(p => p.none ? h("li", { class: "empty", style: "padding:8px;font-size:13px;color:var(--muted)" }, "לא נמצא. נסו שם עיר או כתובת, או בחרו במפה.")
-        : h("li", {}, h("button", { type: "button", onclick: () => set({ name: p.name, lat: p.lat, lng: p.lng }) }, h("span", {}, p.name), h("small", {}, p.sub || "")))));
-      const localSearch = async () => {
-        const q = HF.norm(inp.value), idx = await localPlaces();
-        if (!q) { render(meetFirst ? idx.filter(p => p.meet).slice(0, 60) : []); return; }
-        render(idx.filter(p => p.k.includes(q)).sort((a, b) => (b.meet || 0) - (a.meet || 0) || a.k.indexOf(q) - b.k.indexOf(q)).slice(0, 8));
+      const msg = t => h("li", { style: "padding:8px;font-size:13px;color:var(--muted)" }, t);
+      const item = p => h("li", {}, h("button", { type: "button", onclick: () => set({ name: p.name, lat: p.lat, lng: p.lng }) }, h("span", {}, p.name), h("small", {}, p.sub || "")));
+      let seq = 0, geoTimer = 0;
+      const search = async (now = false) => {
+        const my = ++seq, raw = inp.value.trim(), q = HF.norm(raw), idx = await localPlaces();
+        clearTimeout(geoTimer);
+        if (!q) { ul.replaceChildren(...(meetFirst ? idx.filter(p => p.meet).slice(0, 60).map(item) : [])); return; }
+        const local = findLocal(idx, q);
+        ul.replaceChildren(...local.map(item), raw.length >= 2 ? msg("מחפש גם ערים וכתובות…") : "");
+        if (raw.length < 2) return;
+        // addresses / towns from OpenStreetMap: after a pause in typing (the service allows 1 request a second)
+        geoTimer = setTimeout(async () => {
+          let geo = []; try { geo = await geocode(raw); } catch { }
+          if (my !== seq) return;
+          const seen = new Set(local.map(p => p.name));
+          geo = geo.filter(g => !seen.has(g.name));
+          ul.replaceChildren(...local.map(item), ...geo.map(item));
+          if (!local.length && !geo.length) ul.append(msg("לא נמצא. נסו שם אחר, או \"בחירה במפה\"."));
+        }, now ? 0 : 900);
       };
-      const fullSearch = async () => {
-        const q = inp.value.trim(); if (!q) return;
-        const idx = await localPlaces(), nq = HF.norm(q);
-        const local = idx.filter(p => p.k.includes(nq)).sort((a, b) => (b.meet || 0) - (a.meet || 0)).slice(0, 5);
-        ul.replaceChildren(h("li", { style: "padding:8px;font-size:13px;color:var(--muted)" }, "מחפש…"));
-        let geo = []; try { geo = await geocode(q); } catch { }
-        render([...local, ...geo]);
-      };
-      let t = 0;
-      inp.addEventListener("input", () => { clearTimeout(t); t = setTimeout(localSearch, 150); });
-      inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); fullSearch(); } });
+      inp.addEventListener("input", () => search());
+      inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); inp.blur(); search(true); } });
       wrap.replaceChildren(h("div", { class: "pick" },
-        h("div", { class: "row1" }, inp, h("button", { type: "button", class: "lnk", onclick: fullSearch }, "חיפוש")),
+        h("div", { class: "row1" }, inp, h("button", { type: "button", class: "lnk", onclick: () => search(true) }, "חיפוש")),
         ul,
         h("div", { class: "acts" },
           h("button", { type: "button", class: "lnk", onclick: () => { pickCb = set; $("tp").classList.add("picking"); HF.hint("הקישו על המפה במקום הרצוי", 0); } }, "בחירה במפה"),
           h("button", { type: "button", class: "lnk", onclick: () => navigator.geolocation?.getCurrentPosition(p => set({ name: "המיקום שלי", lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6) }), () => HF.alertHint("לא התקבל מיקום. אפשרו מיקום לאתר."), { enableHighAccuracy: true, timeout: 15000 }) }, "המיקום שלי"),
-          value && h("button", { type: "button", class: "lnk", onclick: show }, "ביטול"))));
-      localSearch(); inp.focus();
+          optional && value && h("button", { type: "button", class: "lnk", onclick: () => set(null) }, "בלי נקודה"),
+          h("button", { type: "button", class: "lnk", onclick: show }, "סגירה"))));
+      search(); inp.focus();
     }
     show();
     return wrap;
@@ -520,7 +546,7 @@
         h("label", {}, h("h4", { style: "margin:0 0 4px" }, "תאריך"), h("input", { type: "date", value: p.date, onchange: e => p.date = e.target.value })),
         h("label", {}, h("h4", { style: "margin:0 0 4px" }, "שעת הגעה ליעד"), h("input", { type: "time", value: p.time, onchange: e => p.time = e.target.value }))),
       h("h4", {}, "נקודת מפגש בדרך (לא חובה)"),
-      picker(p.meet, v => { p.meet = v; drawMerge(); drawPeople(); }, "למשל: יד בנימין, לטרון, צומת גולני", { meetFirst: true }),
+      picker(p.meet, v => { p.meet = v; drawMerge(); drawPeople(); }, "למשל: יד בנימין, לטרון, צומת גולני", { meetFirst: true, optional: true }),
       h("div", { id: "tp-merge" }),
       h("h4", {}, "משתתפים"),
       people,
@@ -543,8 +569,9 @@
     const pickAt = h("div", { style: "margin-top:8px" });
     const drawAt = () => pickAt.replaceChildren(x.car ? "" : h("div", {},
       h("div", { style: "font-size:12px;color:var(--muted);margin-bottom:4px" }, "נקודת איסוף"),
-      x.at ? picker(x.at, v => x.at = v, "") : h("div", { class: "pl" }, h("span", { class: "pn" }, "מהבית (נקודת היציאה)"), h("button", { type: "button", onclick: () => { x.at = null; pickAt.replaceChildren(picker(null, v => { x.at = v; drawAt(); }, "בחרו נקודת איסוף", { meetFirst: true })); } }, "נקודה אחרת")),
-      x.at && h("button", { class: "lnk", type: "button", style: "margin-top:6px", onclick: () => { x.at = null; drawAt(); } }, "איסוף מהבית")));
+      x.at ? picker(x.at, v => { x.at = v; if (!v) drawAt(); }, "", { optional: true, meetFirst: true })
+        : h("div", { class: "pl", role: "button", tabindex: "0", onclick: e => { const pk = picker(null, v => { x.at = v; drawAt(); }, "בחרו נקודת איסוף", { meetFirst: true }); e.currentTarget.replaceWith(pk); pk.querySelector(".pl").click(); } },
+            h("span", { class: "pn" }, "מהבית (נקודת היציאה)"), h("span", { class: "plb" }, "נקודה אחרת"))));
     drawAt();
     return h("div", { class: "person" },
       h("div", { class: "top1" },
