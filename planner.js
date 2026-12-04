@@ -363,11 +363,11 @@
     const k = 1 + plan.margin / 100;
     const D = (a, b) => (dur[a]?.[b] ?? 0) * k;
     const iT = iMeet >= 0 ? iMeet : iDest;
-    const pickIdx = p => p.at ? idx.get("at:" + p.id) : idx.get("from:" + p.id);
+    const pickIdx = p => p._ati ?? (p.at ? idx.get("at:" + p.id) : idx.get("from:" + p.id));
 
     // cars: participants with a car; passengers: the rest
     const drivers = P.filter(p => p.car);
-    const pass = P.filter(p => !p.car);
+    let pass = P.filter(p => !p.car);
     if (!drivers.length) return { error: "אף משתתף לא מסומן עם רכב." };
     const cars = drivers.map((d, i) => {
       // a car for which the meeting point is a big detour drives straight to the destination
@@ -388,6 +388,43 @@
       }
       return best;
     };
+    // two cars on the same road make no sense: a driver whose way overlaps another car's joins it,
+    // picked up at home or leaving the car at a car park on the other car's way. "solo" keeps the own car.
+    {
+      const seatsLeft = () => cars.reduce((s, c) => s + c.seats, 0) - pass.length;
+      const carriers = new Set();
+      var merges = [];
+      for (;;) {
+        let best = null;
+        for (const A of cars) {
+          if (A.d.solo || A.d.via || carriers.has(A) || pass.some(p => p.ride === A.d.id)) continue;
+          const hA = idx.get("from:" + A.d.id), soloA = D(hA, A.iT);
+          for (const B of cars) {
+            if (B === A || B.direct !== A.direct || pass.filter(p => p.ride === B.d.id).length >= B.seats) continue;
+            const hB = idx.get("from:" + B.d.id), base = D(hB, B.iT);
+            // the joining driver gives up a seat count of their own car; the others still need room
+            if (seatsLeft() - A.seats < 1) continue;
+            const opts = [{ im: hA, reach: 0, m: null }, ...cands.map(m => ({ im: idx.get("cand:" + m.name), m, reach: D(hA, idx.get("cand:" + m.name)) }))];
+            for (const o of opts) {
+              const extra = D(hB, o.im) + PICK_MIN * 60 + D(o.im, B.iT) - base;
+              const save = soloA - o.reach;                     // driving time of A's car that disappears
+              if (o.m && o.reach > soloA * 0.6) continue;
+              if (noMerge.has(`${A.d.id}|${B.d.id}|${o.m?.name || ""}`)) continue;
+              if (extra > Math.max(12 * 60, soloA * 0.25) || save < extra + 5 * 60) continue;
+              const score = save - extra * 1.5 - o.reach * 0.2 - (o.m?.park === "c" ? 120 : 0);
+              if (!best || score > best.score) best = { A, B, ...o, extra, score };
+            }
+          }
+        }
+        if (!best) break;
+        const { A, B, m, extra } = best;
+        cars.splice(cars.indexOf(A), 1); carriers.add(B); merges.push({ key: `${A.d.id}|${B.d.id}|${m?.name || ""}`, B });
+        const p = { ...A.d, car: false, ride: B.d.id, at: m ? { name: m.name, lat: m.lat, lng: m.lng } : null, _ati: best.im };
+        pass = [...pass, p];
+        tips.push({ txt: `${A.d.name || "נהג"} מצטרף/ת לרכב של ${B.d.name || "נהג"}` + (m ? ` וחונה ב${m.name}` : " (איסוף מהבית)") +
+          `: רכב אחד פחות על אותה דרך, עקיפה של כ-${durTxt(Math.max(60, extra))} בלבד.`, apply: () => { A.d.solo = true; }, label: "כל אחד ברכב שלו" });
+      }
+    }
     // fixed choices first, then cheapest insertion for the rest
     for (const p of pass.filter(p => p.ride)) {
       const c = cars.find(c => c.d.id === p.ride);
@@ -493,7 +530,9 @@
         parked: atMeet.filter(c => !cont.includes(c)),
       };
     }
-    return { cars, onward, tTarget, arrive, warn, tips, iMeet, est };
+    // the quick estimate of each carrying car's detour, to check against the exact route later
+    for (const m of merges) m.est = routeCost(m.B) - D(idx.get("from:" + m.B.d.id), m.B.iT);
+    return { cars, onward, tTarget, arrive, warn, tips, iMeet, est, merges };
   }
 
   // ---------------- text for sharing ----------------
@@ -711,7 +750,8 @@
       picker(x.from, v => x.from = v, "יוצא/ת מ…"),
       h("div", { class: "opts" },
         h("label", {}, h("input", { type: "checkbox", class: "chk", checked: x.car, onchange: e => { x.car = e.target.checked; if (x.car) { x.ride = ""; x.at = null; } redraw(); } }), "עם רכב"),
-        x.car ? [h("label", {}, "מקומות פנויים", h("select", { onchange: e => x.seats = +e.target.value }, ...[1, 2, 3, 4, 5, 6].map(n => h("option", { value: n, selected: n === x.seats }, n)))),
+        x.car ? [h("label", {}, h("input", { type: "checkbox", class: "chk", checked: !x.solo, onchange: e => { x.solo = !e.target.checked; } }), "יכול/ה להצטרף לרכב אחר"),
+          h("label", {}, "מקומות פנויים", h("select", { onchange: e => x.seats = +e.target.value }, ...[1, 2, 3, 4, 5, 6].map(n => h("option", { value: n, selected: n === x.seats }, n)))),
           plan.meet && h("label", {}, "מפגש", h("select", { onchange: e => x.via = e.target.value },
             ...[["", "אוטומטי"], ["meet", "דרך המפגש"], ["direct", "ישירות ליעד"]].map(([v, t]) => h("option", { value: v, selected: (x.via || "") === v }, t))))]
           : h("label", {}, "נוסע/ת עם", h("select", { onchange: e => x.ride = e.target.value },
@@ -719,10 +759,26 @@
       pickAt);
   }
 
+  // a merge whose exact route turns out much longer than estimated is undone (each driver keeps the own car)
+  const noMerge = new Set();
+  async function badMerges(r) {
+    let bad = false;
+    for (const m of r.merges || []) {
+      const c = m.B; if (!c.geom) continue;
+      const solo = await vRoute([c.d.from, c.direct || !plan.meet ? plan.dest : plan.meet]); if (!solo) continue;
+      const k = 1 + plan.margin / 100, extra = c.drive - solo.legs[0] * k;
+      if (extra - m.est > 10 * 60 && extra > 15 * 60) { noMerge.add(m.key); bad = true; }
+    }
+    return bad;
+  }
   async function run() {
+    noMerge.clear();
     const box = $("tp-res"); if (!box) return;
     box.replaceChildren(h("div", { class: "empty" }, "מחשב מסלולים וזמנים…"));
-    try { result = await compute(); if (!result.error) await refine(result); } catch (e) { result = { error: "החישוב נכשל. בדקו חיבור לרשת ונסו שוב." }; }
+    try {
+      result = await compute(); if (!result.error) await refine(result);
+      for (let n = 0; n < 4 && !result.error && await badMerges(result); n++) { result = await compute(); if (!result.error) await refine(result); }
+    } catch (e) { result = { error: "החישוב נכשל. בדקו חיבור לרשת ונסו שוב." }; }
     renderResultBody();
   }
 

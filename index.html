@@ -157,6 +157,30 @@ button { cursor: pointer; }
 .sm.red { background: #dc2626; color: #fff; }
 .ctl-rec svg { width: 16px; height: 16px; }
 .ctl-rec.on { color: #dc2626; }
+.ctl-route svg { width: 17px; height: 17px; }
+.ctl-route.on { color: #ea580c; }
+/* route drawing panel */
+#route { position: absolute; z-index: 3; left: 50%; transform: translateX(-50%); bottom: calc(10px + env(safe-area-inset-bottom)); width: min(420px, calc(100% - 20px));
+         border-radius: 18px; padding: 10px 12px; display: none; flex-direction: column; gap: 6px; font-size: 13px; }
+#route.open { display: flex; }
+#route .rt-top { display: flex; align-items: center; gap: 8px; }
+#route .st { flex: 1; font-variant-numeric: tabular-nums; min-height: 1.4em; }
+#route .rt-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+#route .sm[aria-pressed="true"] { background: #ffedd5; color: #9a3412; }
+#route .sm:disabled { opacity: .4; }
+.sm.dark { background: var(--ink); color: #fff; margin-inline-start: auto; }
+#rt-prof { width: 100%; height: 64px; display: none; touch-action: none; cursor: crosshair; }
+#rt-prof.show { display: block; }
+#rt-prof text { font-size: 9px; fill: #6b7280; }
+.spin { display: inline-block; width: 11px; height: 11px; border: 2px solid #ea580c; border-top-color: transparent; border-radius: 50%; animation: rot .8s linear infinite; vertical-align: -1px; }
+@keyframes rot { to { transform: rotate(1turn); } }
+.wp { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 3px solid #ea580c; box-shadow: 0 1px 3px rgba(0,0,0,.35); cursor: grab; }
+.wp.first { background: #16a34a; border-color: #fff; width: 16px; height: 16px; }
+.wp.last { background: #dc2626; border-color: #fff; width: 16px; height: 16px; }
+body.routing .maplibregl-ctrl-bottom-right, body.routing .maplibregl-ctrl-bottom-left { bottom: var(--rp-h, 0px); }
+body.routing #coords, body.routing #rbar { display: none !important; }
+body.routing #rec { bottom: calc(var(--rp-h, 0px) + 8px); }
+body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
 
 /* hint + coords */
 .hint { position: absolute; z-index: 2; bottom: calc(44px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px;
@@ -295,6 +319,16 @@ button { cursor: pointer; }
   <button class="sm red" id="rec-stop">עצירה</button>
   <button class="sm" id="rec-gpx" hidden>GPX</button>
   <button class="sm" id="rec-del" hidden>מחיקה</button>
+</div>
+<div class="glass" id="route" aria-label="ציור מסלול">
+  <div class="rt-top"><span class="st" id="rt-st" aria-live="polite"></span><button class="sm" id="rt-del" aria-label="מחיקת המסלול">✕</button></div>
+  <svg id="rt-prof" viewBox="0 0 300 64" preserveAspectRatio="none" aria-label="גרף גבהים"></svg>
+  <div class="rt-btns">
+    <button class="sm" id="rt-snap" aria-pressed="true">צמוד לשבילים</button>
+    <button class="sm" id="rt-undo">↶ ביטול נקודה</button>
+    <button class="sm" id="rt-gpx" hidden>GPX</button>
+    <button class="sm dark" id="rt-done">סיום</button>
+  </div>
 </div>
 <div class="hint glass" id="hint"></div>
 <div id="coords">—</div>
@@ -475,6 +509,13 @@ map.on("style.load", () => {
     map.addLayer({ id: id + "-line", type: "line", source: id, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": col, "line-width": 3.5 } });
   }
 
+  // drawn route
+  map.addSource("route", { type: "geojson", data: emptyFC() });
+  map.addSource("route-pos", { type: "geojson", data: emptyFC() });
+  map.addLayer({ id: "route-casing", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#fff", "line-width": 8 } });
+  map.addLayer({ id: "route-line", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#ea580c", "line-width": 4.5 } });
+  map.addLayer({ id: "route-pos", type: "circle", source: "route-pos", paint: { "circle-radius": 7, "circle-color": "#ea580c", "circle-stroke-color": "#fff", "circle-stroke-width": 3 } });
+
   // meeting points (a curated list of fuel stations, junctions and car parks) + car parks from the vector tiles
   for (const [k, col, txt] of [["meet", "#0f766e", "P"], ["park", "#1d4ed8", "P"]]) {
     const R = 2, S = k === "meet" ? 24 : 18, cv = document.createElement("canvas"); cv.width = cv.height = S * R;
@@ -539,7 +580,7 @@ map.on("style.load", () => {
   firstSym = firstSymbol;
   updateGrid();
   applyLayers();
-  restoreTrack();
+  restoreTrack(); restoreRoute();
 });
 let firstSym;
 
@@ -1230,6 +1271,7 @@ map.on("click", e => {
   if (lpFired) { lpFired = false; return; }
   if (window.HFPlanner?.mapPick?.(e.lngLat)) return;
   if ($("layers").classList.contains("open")) { toggleLayers(false); return; }
+  if (rt.on) { addWp(e.lngLat); return; }
   const q = (layers) => map.queryRenderedFeatures(e.point, { layers: layers.filter(l => map.getLayer(l) && map.getLayoutProperty(l, "visibility") !== "none") });
   const mt = q(["meet"])[0];
   if (mt) return selectPlace("נקודת מפגש וחניה", mt.properties.name, mt.properties.addr, mt.geometry.coordinates);
@@ -1398,6 +1440,212 @@ $("gpx-file").addEventListener("change", async e => {
   alertHint(`${file.name}: ${km.toFixed(1)} ק״מ`);
 });
 $("gpx-clear").addEventListener("click", () => { map.getSource("gpx").setData(emptyFC()); $("gpx-clear").hidden = true; });
+// ================= route drawing: tap points, the line follows trails (Valhalla pedestrian), elevation profile =================
+const rt = { on: false, snap: true, wps: [], segs: [], els: null, prof: null, markers: [], busy: 0, seq: 0 };
+const VH = "https://valhalla1.openstreetmap.de/route";
+function dec6(s) {
+  const out = []; let i = 0, la = 0, lo = 0;
+  while (i < s.length) {
+    for (const k of [0, 1]) {
+      let r = 0, sh = 0, b;
+      do { b = s.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5; } while (b >= 32);
+      const d = r & 1 ? ~(r >> 1) : r >> 1;
+      if (k) lo += d; else la += d;
+    }
+    out.push([lo / 1e6, la / 1e6]);
+  }
+  return out;
+}
+async function walkSeg(a, b) {
+  if (!rt.snap || !navigator.onLine) return [a, b];
+  try {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 12000);
+    const r = await fetch(VH, { method: "POST", signal: ctl.signal, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ locations: [{ lat: a[1], lon: a[0] }, { lat: b[1], lon: b[0] }], costing: "pedestrian",
+        costing_options: { pedestrian: { max_hiking_difficulty: 6, use_ferry: 0 } }, directions_type: "none" }) });
+    clearTimeout(t);
+    if (!r.ok) throw 0;
+    const line = dec6((await r.json()).trip.legs[0].shape);
+    if (line.length < 2) throw 0;
+    // a path detour more than 4× the straight line (or 3 km longer) means there is no real path here: draw it straight
+    const len = lineLen(line), direct = hav(a, b);
+    if (len > direct * 4 + 300 && len - direct > 3000) return [a, b];
+    // join the tapped points to the path when they were off it
+    if (hav(a, line[0]) > 15) line.unshift(a);
+    if (hav(b, line[line.length - 1]) > 15) line.push(b);
+    return line;
+  } catch { return [a, b]; }
+}
+const lineLen = l => { let d = 0; for (let i = 1; i < l.length; i++) d += hav(l[i - 1], l[i]); return d; };
+const routeLine = () => rt.segs.reduce((acc, s) => acc.concat(acc.length ? s.slice(1) : s), []);
+
+// elevation from the same Terrarium DEM tiles the map uses (cached for offline)
+const demTiles = new Map();
+async function demTile(z, x, y) {
+  const k = `${z}/${x}/${y}`;
+  if (!demTiles.has(k)) demTiles.set(k, (async () => {
+    const r = await fetch(`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${k}.png`); if (!r.ok) throw 0;
+    const bmp = await createImageBitmap(await r.blob()), c = document.createElement("canvas"); c.width = c.height = 256;
+    const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(bmp, 0, 0);
+    return g.getImageData(0, 0, 256, 256).data;
+  })().catch(() => { demTiles.delete(k); return null; }));
+  return demTiles.get(k);
+}
+async function elevAt([lon, lat]) {
+  const z = 13, n = 2 ** z, fx = (lon + 180) / 360 * n, s = Math.sin(lat * Math.PI / 180), fy = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n;
+  const x = Math.floor(fx), y = Math.floor(fy), d = await demTile(z, x, y); if (!d) return null;
+  const px = Math.min(255, Math.floor((fx - x) * 256)), py = Math.min(255, Math.floor((fy - y) * 256)), i = (py * 256 + px) * 4;
+  return d[i] * 256 + d[i + 1] + d[i + 2] / 256 - 32768;
+}
+function resample(line, n) {
+  const tot = lineLen(line), step = tot / (n - 1), out = [[...line[0], 0]];
+  let seg = 1, acc = 0;
+  for (let k = 1; k < n - 1; k++) {
+    const want = k * step;
+    while (seg < line.length - 1 && acc + hav(line[seg - 1], line[seg]) < want) { acc += hav(line[seg - 1], line[seg]); seg++; }
+    const L = hav(line[seg - 1], line[seg]) || 1, f = Math.min(1, (want - acc) / L), a = line[seg - 1], b = line[seg];
+    out.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, want]);
+  }
+  out.push([...line[line.length - 1], tot]);
+  return out;
+}
+async function routeProfile() {
+  const my = ++rt.seq, line = routeLine();
+  rt.prof = null;
+  if (line.length < 2) return routeUI();
+  const tot = lineLen(line), pts = resample(line, Math.max(2, Math.min(240, Math.round(tot / 25))));
+  const els = await Promise.all(pts.map(p => elevAt(p)));
+  if (my !== rt.seq) return;
+  if (els.some(e => e == null)) { rt.prof = { pts, els: null }; return routeUI(); }
+  // smooth a little (DEM noise would add fake climbing), then count climb/descent with a 3 m threshold
+  const sm = els.map((e, i) => { const w = els.slice(Math.max(0, i - 1), i + 2); return w.reduce((a, b) => a + b, 0) / w.length; });
+  let up = 0, down = 0, base = sm[0];
+  for (const e of sm) { if (e - base > 3) { up += e - base; base = e; } else if (base - e > 3) { down += base - e; base = e; } }
+  rt.prof = { pts, els: sm, up, down };
+  routeUI();
+}
+function fmtH(h) { const m = Math.round(h * 60 / 5) * 5; return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`; }
+function routeUI() {
+  const has = rt.wps.length > 0, line = routeLine(), km = lineLen(line) / 1000, p = rt.prof;
+  $("route").classList.toggle("open", rt.on || has);
+  document.body.classList.toggle("routing", rt.on || has);
+  routeBtn?.classList.toggle("on", rt.on); routeBtn?.setAttribute("aria-pressed", String(rt.on));
+  const src = map.getSource("route");
+  src?.setData({ type: "FeatureCollection", features: [
+    ...(line.length > 1 ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: line } }] : []) ] });
+  // waypoint markers: draggable while editing
+  rt.markers.forEach(m => m.remove()); rt.markers = [];
+  if (rt.on) rt.wps.forEach((w, i) => {
+    const el = document.createElement("div"); el.className = "wp" + (i === 0 ? " first" : i === rt.wps.length - 1 ? " last" : "");
+    const m = new maplibregl.Marker({ element: el, draggable: true }).setLngLat(w).addTo(map);
+    m.on("dragend", () => moveWp(i, m.getLngLat()));
+    el.addEventListener("click", ev => { ev.stopPropagation(); if (i === rt.wps.length - 1 && rt.wps.length > 1 && confirmTap(el)) undoWp(); });
+    rt.markers.push(m);
+  });
+  let st;
+  if (!has) st = "הקישו על המפה כדי להתחיל מסלול";
+  else if (rt.wps.length === 1) st = "נקודת התחלה נקבעה — הקישו על הנקודה הבאה";
+  else {
+    const up = p?.up, h = km / 4 + (up || 0) / 500;
+    st = `<b>${km.toFixed(1)} ק״מ</b>` + (p?.els ? ` · ↑${Math.round(up)} ↓${Math.round(p.down)} מ׳` : "") + ` · כ-${fmtH(h)} שע׳`;
+  }
+  $("rt-st").innerHTML = st + (rt.busy ? ' <span class="spin"></span>' : "");
+  $("rt-snap").setAttribute("aria-pressed", String(rt.snap));
+  $("rt-undo").disabled = !rt.wps.length || rt.busy > 0;
+  $("rt-gpx").hidden = line.length < 2;
+  $("rt-done").textContent = rt.on ? "סיום" : "עריכה";
+  drawProfile();
+  const h = $("route").offsetHeight; document.body.style.setProperty("--rp-h", (rt.on || has ? h + 16 : 0) + "px");
+}
+let lastConfirm = null;
+function confirmTap(el) { if (lastConfirm === el) { lastConfirm = null; return true; } lastConfirm = el; setTimeout(() => lastConfirm = null, 2500); hint("הקישו שוב על הנקודה כדי להסיר אותה"); return false; }
+function drawProfile() {
+  const svg = $("rt-prof"), p = rt.prof;
+  svg.classList.toggle("show", !!p?.els);
+  if (!p?.els) { svg.innerHTML = ""; return; }
+  const W = 300, H = 64, lo = Math.min(...p.els), hi = Math.max(...p.els), span = Math.max(40, hi - lo), tot = p.pts[p.pts.length - 1][2] || 1;
+  const X = d => W - d / tot * W;   // right-to-left: the start is on the right, like the text
+  const Y = e => H - 4 - (e - lo) / span * (H - 14);
+  const pts = p.pts.map((q, i) => `${X(q[2]).toFixed(1)},${Y(p.els[i]).toFixed(1)}`).join(" ");
+  svg.innerHTML = `<polygon points="${W},${H} ${pts} 0,${H}" fill="rgba(234,88,12,.18)"/><polyline points="${pts}" fill="none" stroke="#ea580c" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+    <line id="rt-cur" x1="-9" x2="-9" y1="0" y2="${H}" stroke="#111" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
+}
+function profPoint(ev) {
+  const p = rt.prof; if (!p?.els) return;
+  const r = $("rt-prof").getBoundingClientRect(), f = Math.min(1, Math.max(0, (r.right - ev.clientX) / r.width));
+  const i = Math.round(f * (p.pts.length - 1)), q = p.pts[i], c = document.getElementById("rt-cur");
+  if (c) { const x = (300 - f * 300).toFixed(1); c.setAttribute("x1", x); c.setAttribute("x2", x); }
+  map.getSource("route-pos")?.setData({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [q[0], q[1]] } });
+  $("rt-st").innerHTML = `<b>${(q[2] / 1000).toFixed(1)} ק״מ</b> מההתחלה · גובה ${Math.round(p.els[i])} מ׳`;
+}
+function profEnd() { map.getSource("route-pos")?.setData(emptyFC()); routeUI(); }
+function routeSave() { store.set("hf_route", { wps: rt.wps, segs: rt.segs, snap: rt.snap }); }
+async function work(fn) { rt.busy++; routeUI(); try { await fn(); } finally { rt.busy--; routeSave(); routeUI(); routeProfile(); } }
+function addWp(ll) {
+  const p = [+ll.lng.toFixed(6), +ll.lat.toFixed(6)], prev = rt.wps[rt.wps.length - 1];
+  rt.wps.push(p);
+  if (!prev) { routeSave(); routeUI(); return; }
+  const i = rt.segs.length; rt.segs.push([prev, p]);   // straight line first, the path follows when it arrives
+  work(async () => { rt.segs[i] = await walkSeg(prev, p); });
+}
+function moveWp(i, ll) {
+  rt.wps[i] = [+ll.lng.toFixed(6), +ll.lat.toFixed(6)];
+  work(async () => {
+    const jobs = [];
+    if (i > 0) jobs.push(walkSeg(rt.wps[i - 1], rt.wps[i]).then(s => rt.segs[i - 1] = s));
+    if (i < rt.wps.length - 1) jobs.push(walkSeg(rt.wps[i], rt.wps[i + 1]).then(s => rt.segs[i] = s));
+    await Promise.all(jobs);
+  });
+}
+function undoWp() { if (rt.busy) return; rt.wps.pop(); rt.segs.pop(); routeSave(); routeUI(); routeProfile(); }
+function routeStart() {
+  if (rec.on) { alertHint("עצרו קודם את הקלטת המסלול."); return; }
+  rt.on = true; toggleLayers(false); closeCard();
+  routeUI();
+  if (!rt.wps.length) hint("הקישו על המפה להוספת נקודות. הקו נצמד לשבילים.");
+}
+function routeEnd() { rt.on = false; hideHint(); routeUI(); }
+$("rt-done").addEventListener("click", () => rt.on ? routeEnd() : routeStart());
+$("rt-undo").addEventListener("click", undoWp);
+$("rt-snap").addEventListener("click", () => { rt.snap = !rt.snap; routeSave(); routeUI(); hint(rt.snap ? "הקו ייצמד לשבילים ולדרכים" : "קו ישר בין הנקודות"); });
+$("rt-del").addEventListener("click", e => {
+  if (e.currentTarget.dataset.sure !== "1") { const b = e.currentTarget; b.dataset.sure = "1"; b.textContent = "למחוק?"; setTimeout(() => { b.dataset.sure = ""; b.textContent = "✕"; }, 3000); return; }
+  e.currentTarget.dataset.sure = ""; e.currentTarget.textContent = "✕";
+  rt.wps = []; rt.segs = []; rt.prof = null; rt.seq++; rt.on = false; hideHint(); routeSave(); routeUI();
+});
+$("rt-gpx").addEventListener("click", () => {
+  const line = routeLine(), p = rt.prof, now = Date.now();
+  // write elevation per point when we have it (nearest profile sample)
+  const pts = line.map(c => [c[0], c[1], null, now]);
+  if (p?.els) for (const q of pts) { let bi = 0, bd = Infinity; p.pts.forEach((s, i) => { const d = Math.abs(s[0] - q[0]) + Math.abs(s[1] - q[1]); if (d < bd) { bd = d; bi = i; } }); q[2] = Math.round(p.els[bi]); }
+  const d = new Date(), a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([toGpx(pts, `מסלול מתוכנן ${d.toLocaleDateString("he-IL")}`)], { type: "application/gpx+xml" }));
+  a.download = `route-${d.toISOString().slice(0, 10)}.gpx`;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
+const prof = $("rt-prof");
+prof.addEventListener("pointerdown", e => { prof.setPointerCapture(e.pointerId); profPoint(e); });
+prof.addEventListener("pointermove", e => { if (e.pointerType === "mouse" || e.buttons) profPoint(e); });
+prof.addEventListener("pointerup", profEnd); prof.addEventListener("pointercancel", profEnd); prof.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") profEnd(); });
+class RouteControl {
+  onAdd() {
+    const box = document.createElement("div"); box.className = "maplibregl-ctrl maplibregl-ctrl-group";
+    const b = document.createElement("button"); b.type = "button"; b.className = "ctl-route"; b.title = "ציור מסלול"; b.setAttribute("aria-label", "ציור מסלול"); b.setAttribute("aria-pressed", "false");
+    b.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="3.5" cy="12.5" r="1.8"/><circle cx="12.5" cy="3.5" r="1.8"/><path d="M5 11.5c3-1 1.5-4.5 4-6.5 1-.8 1.5-1 2-1.2"/></svg>';
+    b.addEventListener("click", () => rt.on ? routeEnd() : routeStart());
+    box.append(b); routeBtn = b; return box;
+  }
+  onRemove() {}
+}
+let routeBtn = null;
+map.addControl(new RouteControl(), "bottom-right");
+function restoreRoute() {
+  const s = store.get("hf_route");
+  if (s?.wps?.length && s.segs?.length === s.wps.length - 1) { rt.wps = s.wps; rt.segs = s.segs; rt.snap = s.snap !== false; }
+  routeUI(); routeProfile();
+}
+window.addEventListener("resize", () => { if (document.body.classList.contains("routing")) routeUI(); });
+
 
 // ================= offline: service worker + save visible area =================
 const TILE_CACHE = "hf-tiles";
@@ -1411,7 +1659,7 @@ function tilesFor(b, z0, z1) {
 }
 // everything besides map tiles that the page needs with no network: data, scripts, fonts for labels, icons
 function offlineExtras() {
-  const urls = ["./", "index.html", "planner.js?v=12", "manifest.webmanifest", "icon.png", "data/ims.json",
+  const urls = ["./", "index.html", "planner.js?v=13", "manifest.webmanifest", "icon.png", "data/ims.json",
     ...["streams", "basins_main", "basins_main_labels", "basins_sub", "basins_sub_labels", "pois", "trails", "zones", "meet", "parking"].map(n => `data/${n}.js`)];
   for (const sc of document.querySelectorAll("script[src], link[rel=stylesheet][href]")) urls.push(sc.src || sc.href);
   const st = map.getStyle(), gl = st?.glyphs;
@@ -1495,6 +1743,6 @@ window.HF = { map, store, loadData, buildIndex, fitTo, closeCard, toggleLayers, 
   hideHint };
 }
 </script>
-<script src="planner.js?v=12"></script>
+<script src="planner.js?v=13"></script>
 </body>
 </html>
