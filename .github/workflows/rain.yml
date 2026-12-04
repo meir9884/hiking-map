@@ -1,0 +1,22 @@
+name: Rain history
+on:
+  schedule:
+    - cron: "35 22 * * *"   # just after midnight in Israel: yesterday is complete
+    - cron: "35 6 * * *"    # second pass, in case the first one failed
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: rain
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Daily rain for the grid (Open-Meteo)
+        run: python3 tools/rain.py recent 5
+      - name: Commit
+        run: |
+          git config user.name "rain-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/rain
+          git diff --cached --quiet || (git commit -m "Rain history update" && git pull --rebase && git push)

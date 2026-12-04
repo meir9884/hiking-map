@@ -1,0 +1,758 @@
+// =====================================================================================
+// Weather panel ("מזג אוויר"): three views over the map
+//   מכ״ם      – the Israel Meteorological Service radar, live (5-minute frames) or any past date
+//   גשם שירד  – rain totals for the last day / week / month / season / year, or any dates (model analysis grid)
+//   תחזית     – rain forecast maps of 7 models side by side, and a model comparison for any point
+// Radar images: ims.gov.il (shown as a plain <img> over the map, their server has no CORS).
+// Rain grid: Open-Meteo (past days come from data/rain/*.json, refreshed daily by a GitHub Action).
+// =====================================================================================
+(() => {
+  const HF = window.HF; if (!HF) return;
+  const { map, store } = HF;
+  const OM = "https://api.open-meteo.com/v1/forecast";
+  const ENS = "https://ensemble-api.open-meteo.com/v1/ensemble";
+  const RADAR = "https://ims.gov.il/sites/default/files/ims_data/map_images/IMSRadar4GIS/IMSRadar4GIS_";
+  const RB = { n: 34.5318966003582659, e: 37.864813247553009, s: 29.4468656950938161, w: 31.7662931774178858 };   // radar PNG bounds (from ims.gov.il)
+  const RADAR_SCALE = [[0.1, "#0165ef"], [0.2, "#00c3c9"], [0.7, "#00a09b"], [1.2, "#008c4d"], [2, "#00b02c"], [4, "#01d31c"], [6, "#12f218"], [9, "#7cff21"],
+    [13, "#fefd19"], [18, "#ffcf00"], [24, "#ffa800"], [30, "#ff7d01"], [40, "#fb3f00"], [50, "#e10a12"], [100, "#d00078"], [200, "#ff00fe"]];
+  const MODELS = [
+    ["ecmwf_ifs", "ECMWF", "EC", "אירופי", "#0b6bcb"], ["icon_seamless", "ICON", "ICON", "גרמני", "#dc2626"], ["gfs_seamless", "GFS", "GFS", "אמריקאי", "#15803d"],
+    ["ukmo_seamless", "UKMO", "UK", "בריטי", "#9333ea"], ["meteofrance_seamless", "ARPEGE", "FR", "צרפתי", "#ea580c"], ["gem_seamless", "GEM", "GEM", "קנדי", "#0e7490"],
+    ["jma_seamless", "JMA", "JMA", "יפני", "#be185d"]];
+  const RAIN_COLORS = ["#bfe6fb", "#86cdf3", "#4aa6e8", "#2a78d6", "#2149ad", "#5b2fa8", "#9b2aa6", "#d0258e", "#f03b6b", "#ff8c42"];
+  const SCALES = { short: [0.5, 2, 5, 10, 20, 35, 50, 75, 100, 150], mid: [1, 5, 10, 20, 35, 50, 75, 100, 150, 200], long: [10, 25, 50, 100, 150, 200, 300, 400, 600, 800] };
+  const CITIES = [["מטולה", 33.28, 35.58], ["קריית שמונה", 33.21, 35.57], ["צפת", 32.96, 35.5], ["מג׳דל שמס", 33.27, 35.77], ["קצרין", 32.99, 35.69], ["נהריה", 33.01, 35.1],
+    ["כרמיאל", 32.92, 35.3], ["טבריה", 32.79, 35.53], ["חיפה", 32.8, 34.99], ["נצרת", 32.7, 35.3], ["עפולה", 32.61, 35.29], ["בית שאן", 32.5, 35.5], ["חדרה", 32.44, 34.92],
+    ["נתניה", 32.33, 34.86], ["אריאל", 32.1, 35.17], ["תל אביב", 32.08, 34.78], ["מודיעין", 31.9, 35.01], ["ירושלים", 31.78, 35.21], ["יריחו", 31.86, 35.46],
+    ["אשדוד", 31.8, 34.65], ["בית שמש", 31.75, 34.99], ["אשקלון", 31.67, 34.57], ["קריית גת", 31.61, 34.77], ["חברון", 31.53, 35.1], ["שדרות", 31.52, 34.6],
+    ["עין גדי", 31.46, 35.39], ["באר שבע", 31.25, 34.79], ["ערד", 31.26, 35.21], ["דימונה", 31.07, 35.03], ["ירוחם", 30.99, 34.93], ["מצפה רמון", 30.61, 34.8],
+    ["עין יהב", 30.66, 35.24], ["יטבתה", 29.9, 35.06], ["אילת", 29.56, 34.95]];
+  const DAYS = ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"];
+  const DAYS_L = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
+
+  // ---------------- styles (the panel shell reuses .tp from planner.js) ----------------
+  const css = document.createElement("style");
+  css.textContent = `
+  #wx-btn[aria-expanded=true] { background: var(--ink); color: #fff; }
+  .wxp .tp-b { padding-bottom: 20px; }
+  .wxp .tabs { margin: 0 16px 10px; }
+  .wxp .ctl { display: flex; align-items: center; gap: 8px; margin: 2px 0 8px; }
+  .wxp .ctl input[type=range] { flex: 1; min-width: 0; accent-color: var(--water); }
+  .wxp .tm { font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 600; min-width: 8.5em; text-align: center; }
+  .wxp .tm small { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }
+  .wxp .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 8px; }
+  .wxp .chips .chip { cursor: pointer; padding: 6px 11px; font-size: 13px; }
+  .wxp .chips .chip[aria-pressed=true] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .wxp .chips .chip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .wxp .lg { display: flex; direction: ltr; margin: 6px 0 2px; border-radius: 6px; overflow: hidden; }
+  .wxp .lg span { flex: 1; height: 8px; }
+  .wxp .lgt { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; direction: ltr; }
+  .wxp .row2 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; }
+  .wxp .row3 { display: grid; grid-template-columns: minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr); gap: 8px; }
+  .wxp label.f h4 { margin: 6px 0 4px; }
+  .wxp .stat { display: flex; gap: 8px; margin: 8px 0; }
+  .wxp .stat div { flex: 1; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; }
+  .wxp .stat b { display: block; font-size: 21px; font-variant-numeric: tabular-nums; }
+  .wxp .stat small { font-size: 11px; color: var(--muted); }
+  .wxp .cities { list-style: none; margin: 0; padding: 0; }
+  .wxp .cities button { width: 100%; border: 0; background: none; display: grid; grid-template-columns: 6.5em minmax(0,1fr) 3.4em; gap: 8px; align-items: center; padding: 5px 6px; border-radius: 8px; font-size: 13px; text-align: right; }
+  .wxp .cities button:hover { background: var(--water-soft); }
+  .wxp .cities .bar { height: 7px; border-radius: 4px; background: #2a78d6; min-width: 2px; }
+  .wxp .cities .v { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; text-align: left; direction: ltr; }
+  .wxp .pt { border-radius: 14px; padding: 12px; background: var(--ink); color: #fff; margin: 10px 0; }
+  .wxp .pt .big { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .wxp .pt .sub { font-size: 13px; opacity: .88; margin-top: 4px; line-height: 1.55; }
+  .wxp .pt .x { float: left; border: 0; background: rgba(255,255,255,.14); color: #fff; border-radius: 999px; padding: 4px 10px; font-size: 12px; }
+  .wxp .an { background: #eef6ff; color: #1e3a8a; border-radius: 10px; padding: 9px 11px; font-size: 13px; line-height: 1.6; margin: 8px 0; }
+  .wxp .an b { font-weight: 600; }
+  .wxp svg.ch { width: 100%; display: block; overflow: visible; }
+  .wxp svg.ch text { font-size: 9px; fill: #6b7280; font-family: inherit; }
+  .wxp .mt { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; table-layout: fixed; }
+  .wxp .mt th { font-weight: 600; font-size: 10px; color: var(--muted); padding: 3px 0; }
+  .wxp .mt th:first-child { width: 3.6em; text-align: right; }
+  .wxp .mt td { text-align: center; padding: 4px 0; border-radius: 5px; }
+  .wxp .mt td:first-child { text-align: right; font-size: 11px; color: var(--muted); }
+  .wxp .mt tr.tot td { font-weight: 700; border-top: 1px solid var(--line); }
+  .wxp .minis { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 6px; margin: 8px 0; }
+  .wxp .minis button { border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 4px 2px 3px; font-size: 11px; font-weight: 600; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .wxp .minis button[aria-pressed=true] { border-color: var(--ink); box-shadow: 0 0 0 1.5px var(--ink); }
+  .wxp .minis canvas { width: 100%; height: auto; display: block; }
+  .wxp .minis small { font-weight: 400; color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+  .wxp .src { font-size: 11px; color: var(--faint); margin-top: 12px; line-height: 1.55; }
+  .wxp .src a, .wxp .lnks a { color: var(--water); text-decoration: none; }
+  .wxp .lnks { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .wxp .lnks a { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 500; }
+  .wxp .empty { font-size: 13px; color: var(--muted); padding: 10px 0; }
+  .wxp .spin { border-color: var(--water); border-top-color: transparent; }
+  #wx-radar { position: absolute; left: 0; top: 0; width: 940px; height: 940px; transform-origin: 0 0; pointer-events: none; opacity: .72; display: none; }
+  @media (max-width: 640px) {
+    .wxp[data-sheet="peek"] { height: calc(178px + env(safe-area-inset-bottom)); }
+    .wxp .minis { grid-template-columns: repeat(4, minmax(0,1fr)); }
+  }`;
+  document.head.append(css);
+
+  // ---------------- helpers ----------------
+  const $ = id => document.getElementById(id);
+  const h = (tag, attrs = {}, ...kids) => {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v == null || v === false) continue;
+      if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else if (k === "class") e.className = v;
+      else if (k === "style") e.style.cssText = v;
+      else if (k in e && typeof v !== "string") e[k] = v;
+      else e.setAttribute(k, v === true ? "" : v);
+    }
+    for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : String(c));
+    return e;
+  };
+  const svgEl = (tag, attrs = {}) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+  const pad = n => String(n).padStart(2, "0");
+  const mm = v => v == null || isNaN(v) ? "—" : v < 10 ? (Math.round(v * 10) / 10).toFixed(1) : String(Math.round(v));
+  const SPIN = () => h("span", { class: "spin" });
+  // Israel wall-clock parts of a moment, whatever the phone's own time zone
+  const IL = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", weekday: "short" });
+  const WD = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  const ilParts = t => { const o = {}; for (const p of IL.formatToParts(new Date(t))) o[p.type] = p.value; return { y: +o.year, m: +o.month, d: +o.day, H: +o.hour, M: +o.minute, wd: WD[o.weekday] }; };
+  const ilDate = t => { const p = ilParts(t); return `${p.y}-${pad(p.m)}-${pad(p.d)}`; };
+  // the moment (ms) of an Israel wall-clock date+time
+  const ilTime = (date, time = "00:00") => {
+    const [y, m, d] = date.split("-").map(Number), [H, M] = time.split(":").map(Number);
+    let t = Date.UTC(y, m - 1, d, H, M) - 2 * 3600e3;
+    for (let k = 0; k < 2; k++) { const p = ilParts(t); t += (Date.UTC(y, m - 1, d, H, M) - Date.UTC(p.y, p.m - 1, p.d, p.H, p.M)); }
+    return t;
+  };
+  const addDays = (date, n) => { const [y, m, d] = date.split("-").map(Number); const x = new Date(Date.UTC(y, m - 1, d + n)); return x.toISOString().slice(0, 10); };
+  const dayLbl = date => { const [y, m, d] = date.split("-").map(Number); return `${DAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d}.${m}`; };
+  const timeLbl = t => { const p = ilParts(t); return `${pad(p.H)}:${pad(p.M)}`; };
+  const fullLbl = t => { const p = ilParts(t); return `יום ${DAYS[p.wd]} ${p.d}.${p.m}.${String(p.y).slice(2)} · ${pad(p.H)}:${pad(p.M)}`; };
+  const agoLbl = t => { const m = Math.round((Date.now() - t) / 60e3); return m < 60 ? `לפני ${m} דק׳` : m < 48 * 60 ? `לפני ${Math.floor(m / 60)}:${pad(m % 60)} שע׳` : `לפני ${Math.round(m / 1440)} ימים`; };
+  async function getJSON(url, ms = 30000) {
+    const ac = new AbortController(), to = setTimeout(() => ac.abort(), ms);
+    try { const r = await fetch(url, { signal: ac.signal }); if (!r.ok) throw new Error(r.status + " " + (await r.text()).slice(0, 120)); return await r.json(); }
+    finally { clearTimeout(to); }
+  }
+  const firstSym = () => map.getStyle()?.layers.find(l => l.type === "symbol")?.id;
+
+  // ---------------- state ----------------
+  const S = { tab: "radar", open: false, pt: null, marker: null,
+    radar: { mode: "live", frames: [], i: 0, play: null, refresh: null, date: "", time: "", span: 3, token: 0 },
+    hist: { period: "7d", from: "", to: "", vals: null, info: "" },
+    fc: { model: "ecmwf_ifs", mode: "day", day: 0, step: 0, data: null, compare: false, play: null } };
+
+  // ======================================================================================
+  // Radar: the IMS PNG is in Web Mercator with fixed corners, so three projected corners give an exact CSS matrix
+  // ======================================================================================
+  const radarImg = h("img", { id: "wx-radar", alt: "", decoding: "async" });
+  map.getCanvas().after(radarImg);
+  function placeRadar() {
+    if (radarImg.style.display === "none") return;
+    const nw = map.project([RB.w, RB.n]), ne = map.project([RB.e, RB.n]), sw = map.project([RB.w, RB.s]);
+    radarImg.style.transform = `matrix(${(ne.x - nw.x) / 940},${(ne.y - nw.y) / 940},${(sw.x - nw.x) / 940},${(sw.y - nw.y) / 940},${nw.x},${nw.y})`;
+  }
+  map.on("move", placeRadar); map.on("resize", placeRadar);
+  const radarName = t => { const p = ilParts(t); return `${RADAR}${p.y}${pad(p.m)}${pad(p.d)}${pad(p.H)}${pad(p.M)}_0.png`; };
+  const cache = new Map();   // url -> Promise<boolean> (image exists)
+  const preload = url => {
+    if (!cache.has(url)) cache.set(url, new Promise(res => { const im = new Image(); im.onload = () => res(im.naturalWidth > 0); im.onerror = () => res(false); im.src = url; }));
+    if (cache.size > 400) cache.delete(cache.keys().next().value);
+    return cache.get(url);
+  };
+  async function radarLoad() {
+    const R = S.radar, tok = ++R.token;
+    radarPlay(false);
+    let times = [];
+    if (R.mode === "live") {
+      const now = Math.floor(Date.now() / 300e3) * 300e3;
+      for (let t = now; t >= now - 150 * 60e3; t -= 300e3) times.push(t);
+      times.reverse();
+    } else {
+      const end = ilTime(R.date, R.time), span = R.span, step = span <= 1 ? 5 : span <= 3 ? 10 : span <= 6 ? 15 : span <= 12 ? 20 : 30;
+      for (let t = end - span * 3600e3; t <= end; t += step * 60e3) times.push(Math.round(t / 300e3) * 300e3);
+      times = [...new Set(times)];
+    }
+    radarStatus(h("span", {}, SPIN(), " טוען תמונות מכ״ם…"));
+    // load in small batches so the first frames show quickly
+    const ok = new Array(times.length).fill(null);
+    let shown = false;
+    for (let k = 0; k < times.length; k += 8) {
+      const part = times.slice(k, k + 8);
+      const res = await Promise.all(part.map(t => preload(radarName(t))));
+      if (tok !== R.token) return;
+      res.forEach((v, n) => ok[k + n] = v);
+      if (R.mode !== "live" && !shown && res.some(Boolean)) {
+        shown = true; R.frames = times.filter((t, n) => ok[n]); radarUI(); radarShow(0);
+      }
+    }
+    R.frames = times.filter((t, n) => ok[n]);
+    if (!R.frames.length) {
+      radarImg.style.display = "none";
+      radarStatus(R.mode === "live" ? "אין כרגע תמונות מכ״ם (השירות המטאורולוגי לא זמין או שאין חיבור)." : "אין תמונות מכ״ם לזמן הזה. נסו שעה או תאריך אחר.");
+      return;
+    }
+    radarUI();
+    radarShow(R.mode === "live" ? R.frames.length - 1 : Math.min(R.i, R.frames.length - 1));
+    radarStatus("");
+  }
+  function radarShow(i) {
+    const R = S.radar, t = R.frames[i]; if (t == null) return;
+    R.i = i;
+    radarImg.src = radarName(t);
+    radarImg.style.display = "block"; placeRadar();
+    const pos = $("wx-rpos"); if (pos) { pos.max = String(R.frames.length - 1); pos.value = String(i); }
+    const tm = $("wx-rtm"); if (tm) tm.replaceChildren(timeLbl(t), h("small", {}, R.mode === "live" ? (i === R.frames.length - 1 ? "עכשיו (" + agoLbl(t) + ")" : agoLbl(t)) : fullLbl(t).split(" · ")[0]));
+  }
+  const PLAY = '<svg viewBox="0 0 12 12" fill="currentColor"><path d="M3 1.5v9l7.5-4.5z"/></svg>', PAUSE = '<svg viewBox="0 0 12 12" fill="currentColor"><path d="M2.5 1.5h2.6v9H2.5zM6.9 1.5h2.6v9H6.9z"/></svg>';
+  function radarPlay(on) {
+    const R = S.radar; clearInterval(R.play); R.play = null;
+    const b = $("wx-rplay"); if (b) { b.innerHTML = on ? PAUSE : PLAY; b.setAttribute("aria-label", on ? "עצירה" : "הפעלה"); }
+    if (on && R.frames.length > 1) {
+      if (R.i >= R.frames.length - 1) radarShow(0);
+      R.play = setInterval(() => { const n = R.i + 1; if (n >= R.frames.length) { radarShow(0); } else radarShow(n); }, R.frames.length > 40 ? 280 : 450);
+    }
+  }
+  const radarStatus = msg => { const s = $("wx-rst"); if (s) s.replaceChildren(msg || ""); };
+  function radarUI() { const pos = $("wx-rpos"); if (pos) { pos.max = String(Math.max(0, S.radar.frames.length - 1)); pos.disabled = S.radar.frames.length < 2; } }
+  function radarStop() { radarPlay(false); clearInterval(S.radar.refresh); S.radar.refresh = null; S.radar.token++; radarImg.style.display = "none"; }
+  function radarStart() {
+    radarStop();
+    radarLoad();
+    if (S.radar.mode === "live") S.radar.refresh = setInterval(() => { if (!S.radar.play) radarLoad(); }, 5 * 60e3);
+    if (map.getZoom() > 9.5) map.easeTo({ zoom: 8.3 });
+  }
+
+  function renderRadar(body) {
+    const R = S.radar;
+    if (!R.date) { const now = Date.now() - 86400e3; R.date = ilDate(now); const p = ilParts(now); R.time = `${pad(p.H)}:00`; }
+    const ctl = h("div", { class: "ctl" },
+      h("button", { class: "rnd", id: "wx-rplay", type: "button", "aria-label": "הפעלה", onclick: () => radarPlay(!R.play) }),
+      h("input", { type: "range", id: "wx-rpos", min: "0", max: "0", value: "0", "aria-label": "זמן", oninput: e => { radarPlay(false); radarShow(+e.target.value); } }),
+      h("div", { class: "tm", id: "wx-rtm" }, "—"));
+    ctl.firstChild.innerHTML = PLAY;
+    const mode = h("div", { class: "chips" },
+      ...[["live", "עכשיו (שעתיים)"], ["day", "24 השעות האחרונות"], ["past", "תאריך ושעה אחרים…"]].map(([v, t]) => h("button", { class: "chip", type: "button", "aria-pressed": String(R.mode === v || (v === "day" && R.mode === "past" && R.preset === "day")), onclick: () => {
+        if (v === "day") { const now = Date.now(); R.mode = "past"; R.preset = "day"; R.date = ilDate(now); const p = ilParts(now); R.time = `${pad(p.H)}:${pad(p.M - p.M % 5)}`; R.span = 24; R.i = 0; }
+        else if (v === "past") { R.mode = "past"; R.preset = "past"; }
+        else { R.mode = "live"; R.preset = ""; }
+        render(); radarStart();
+      } }, t)));
+    body.append(ctl, h("div", { id: "wx-rst", class: "empty", style: "padding:0 0 4px" }), mode);
+    if (R.mode === "past" && R.preset !== "day") {
+      const go = () => { R.i = 0; radarStart(); };
+      body.append(h("div", { class: "row3" },
+        h("label", { class: "f" }, h("h4", {}, "תאריך"), h("input", { type: "date", value: R.date, max: ilDate(Date.now()), onchange: e => { R.date = e.target.value; go(); } })),
+        h("label", { class: "f" }, h("h4", {}, "עד השעה"), h("input", { type: "time", step: "300", value: R.time, onchange: e => { R.time = e.target.value; go(); } })),
+        h("label", { class: "f" }, h("h4", {}, "כמה זמן"), h("select", { onchange: e => { R.span = +e.target.value; go(); } },
+          ...[[1, "שעה"], [3, "3 שעות"], [6, "6 שעות"], [12, "12 שעות"], [24, "יממה"]].map(([v, t]) => h("option", { value: String(v), selected: R.span === v }, t))))),
+        h("div", { class: "chips", style: "margin-top:8px" },
+          ...[["אתמול", 1], ["לפני 3 ימים", 3], ["לפני שבוע", 7], ["לפני חודש", 30], ["לפני שנה", 365]].map(([t, n]) => h("button", { class: "chip", type: "button", onclick: () => {
+            R.date = addDays(ilDate(Date.now()), -n); if (R.span < 12) R.span = 12; render(); go(); } }, t))));
+    }
+    body.append(legend(RADAR_SCALE.map(x => x[1]), RADAR_SCALE.filter((x, i) => i % 3 === 0).map(x => x[0]), "עוצמת גשם (מ״מ לשעה)"));
+    body.append(h("div", { class: "src" }, "מכ״ם הגשם של ",
+      h("a", { href: "https://ims.gov.il/he/RadarSatellite", target: "_blank", rel: "noopener" }, "השירות המטאורולוגי ↗"),
+      ". תמונה כל 5 דקות, ארכיון של יותר משנה אחורה. המכ״ם רואה לפעמים ״גשם״ שאינו גשם (הפרעות קרקע, בעיקר ליד ההרים) ומפספס גשם רחוק."));
+  }
+
+  // ======================================================================================
+  // Grid (history + forecast): about 400 points, every 0.1°, over Israel
+  // ======================================================================================
+  let gridP = null;
+  const loadGrid = () => gridP ??= getJSON("data/wxgrid.json").then(g => {
+    g.pts = g.idx.map(k => [+(g.lat0 + Math.floor(k / g.nx) * g.step).toFixed(2), +(g.lon0 + (k % g.nx) * g.step).toFixed(2)]);
+    g.pos = new Map(g.idx.map((k, n) => [k, n]));
+    return g;
+  });
+  const latlonQS = g => `latitude=${g.pts.map(p => p[0]).join(",")}&longitude=${g.pts.map(p => p[1]).join(",")}`;
+  // value at any point: bilinear between the grid points that exist
+  function sample(g, vals, lat, lon) {
+    const fj = (lat - g.lat0) / g.step, fi = (lon - g.lon0) / g.step, j = Math.floor(fj), i = Math.floor(fi), dy = fj - j, dx = fi - i;
+    let s = 0, w = 0;
+    for (const [jj, ii, ww] of [[j, i, (1 - dx) * (1 - dy)], [j, i + 1, dx * (1 - dy)], [j + 1, i, (1 - dx) * dy], [j + 1, i + 1, dx * dy]]) {
+      if (ii < 0 || ii >= g.nx || jj < 0 || jj >= g.ny) continue;
+      const n = g.pos.get(jj * g.nx + ii); if (n == null || vals[n] == null || isNaN(vals[n])) continue;
+      s += vals[n] * ww; w += ww;
+    }
+    return w > 0.15 ? s / w : null;
+  }
+  const mercY = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
+  const latOf = y => (2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180 / Math.PI;
+  const colorOf = (v, scale) => { if (v == null || v < scale[0]) return null; let k = 0; while (k < scale.length - 1 && v >= scale[k + 1]) k++; return RAIN_COLORS[k]; };
+  const hex = c => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
+  const RGB = RAIN_COLORS.map(hex);
+  // draw the field into a canvas in Web Mercator (rows), clipped to the outline
+  function paint(g, vals, scale, W, opt = {}) {
+    const w0 = g.lon0 - g.step / 2, e0 = g.lon0 + (g.nx - 0.5) * g.step, s0 = g.lat0 - g.step / 2, n0 = g.lat0 + (g.ny - 0.5) * g.step;
+    const yN = mercY(n0), yS = mercY(s0), H = Math.round(W * (yN - yS) / ((e0 - w0) * Math.PI / 180));
+    const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const cx = cv.getContext("2d"), img = cx.createImageData(W, H), D = img.data;
+    for (let r = 0; r < H; r++) {
+      const lat = latOf(yN - (r + 0.5) / H * (yN - yS));
+      for (let c = 0; c < W; c++) {
+        const lon = w0 + (c + 0.5) / W * (e0 - w0), v = sample(g, vals, lat, lon);
+        if (v == null || v < scale[0]) continue;
+        let k = 0; while (k < scale.length - 1 && v >= scale[k + 1]) k++;
+        const o = (r * W + c) * 4, [R, G, B] = RGB[k]; D[o] = R; D[o + 1] = G; D[o + 2] = B; D[o + 3] = 230;
+      }
+    }
+    cx.putImageData(img, 0, 0);
+    const path = () => { cx.beginPath(); g.outline.forEach(([lon, lat], k) => { const x = (lon - w0) / (e0 - w0) * W, y = (yN - mercY(lat)) / (yN - yS) * H; k ? cx.lineTo(x, y) : cx.moveTo(x, y); }); cx.closePath(); };
+    cx.globalCompositeOperation = "destination-in"; path(); cx.fill();
+    if (opt.mini) {   // small comparison map: grey land under the colours, a thin border on top
+      cx.globalCompositeOperation = "destination-over"; path(); cx.fillStyle = "#eef0f2"; cx.fill();
+      cx.globalCompositeOperation = "source-over"; path(); cx.strokeStyle = "rgba(17,24,39,.35)"; cx.lineWidth = 1; cx.stroke();
+      for (const [nm, la, lo] of [["", 32.08, 34.78], ["", 31.78, 35.21], ["", 32.8, 34.99], ["", 31.25, 34.79], ["", 29.56, 34.95]]) {
+        cx.beginPath(); cx.arc((lo - w0) / (e0 - w0) * W, (yN - mercY(la)) / (yN - yS) * H, 1.6, 0, 7); cx.fillStyle = "#111827"; cx.fill();
+      }
+    }
+    cv.bounds = [[w0, n0], [e0, n0], [e0, s0], [w0, s0]];
+    return cv;
+  }
+  function showField(g, vals, scale) {
+    const cv = paint(g, vals, scale, 240);
+    const url = cv.toDataURL("image/png");
+    const src = map.getSource("wx-grid");
+    if (src) src.updateImage({ url, coordinates: cv.bounds });
+    else {
+      map.addSource("wx-grid", { type: "image", url, coordinates: cv.bounds });
+      map.addLayer({ id: "wx-grid", type: "raster", source: "wx-grid", paint: { "raster-opacity": 0.72, "raster-fade-duration": 0, "raster-resampling": "linear" } }, firstSym());
+    }
+    S.field = { g, vals, scale };
+  }
+  function hideField() { if (map.getLayer("wx-grid")) map.removeLayer("wx-grid"); if (map.getSource("wx-grid")) map.removeSource("wx-grid"); S.field = null; }
+  map.on("style.load", () => { if (S.field && S.open) { const { g, vals, scale } = S.field; S.field = null; setTimeout(() => showField(g, vals, scale), 0); } });
+
+  function legend(colors, labels, title, scale) {
+    const wrap = h("div", { style: "margin-top:8px" }, h("h4", { style: "margin:0" }, title));
+    wrap.append(h("div", { class: "lg" }, ...colors.map(c => h("span", { style: `background:${c}` }))));
+    wrap.append(h("div", { class: "lgt" }, ...labels.map(v => h("span", {}, String(v)))));
+    return wrap;
+  }
+  const rainLegend = (scale, title = "גשם (מ״מ)") => legend(RAIN_COLORS, scale.filter((v, i) => i % 2 === 0 || scale.length < 8), title);
+
+  // ======================================================================================
+  // Rain that fell: daily files (data/rain/YYYY-MM.json) + the last 3 days hour by hour, live from Open-Meteo
+  // ======================================================================================
+  const months = new Map();
+  const loadMonth = m => { if (!months.has(m)) months.set(m, fetch(`data/rain/${m}.json`, { cache: "no-cache" }).then(r => r.ok ? r.json() : {}).catch(() => ({}))); return months.get(m); };
+  let recentP = null, recentAt = 0;
+  function loadRecent(g) {
+    if (!recentP || Date.now() - recentAt > 20 * 60e3) {
+      recentAt = Date.now();
+      recentP = getJSON(`${OM}?${latlonQS(g)}&hourly=precipitation&past_days=3&forecast_days=1&timeformat=unixtime&timezone=Asia%2FJerusalem`, 45000)
+        .then(j => ({ t: j[0].hourly.time.map(x => x * 1000), v: j.map(l => l.hourly.precipitation) }))
+        .catch(e => { recentP = null; console.warn(e); return null; });
+    }
+    return recentP;
+  }
+  const PERIODS = [["24h", "24 שעות"], ["3d", "3 ימים"], ["7d", "שבוע"], ["30d", "חודש"], ["season", "מתחילת העונה"], ["365d", "שנה"], ["custom", "תאריכים…"]];
+  const seasonStart = () => { const p = ilParts(Date.now()); return `${p.m >= 10 ? p.y : p.y - 1}-10-01`; };   // the Israeli rain season starts in October
+  // daily totals for [from..to] (dates, Israel). today's part comes from the hourly data
+  async function dailyRange(g, from, to) {
+    const today = ilDate(Date.now()), days = [];
+    for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
+    const ms = [...new Set(days.map(d => d.slice(0, 7)))];
+    const files = await Promise.all(ms.map(loadMonth));
+    const byM = new Map(ms.map((m, k) => [m, files[k]]));
+    const needRecent = days.some(d => d >= addDays(today, -3));
+    const rec = needRecent ? await loadRecent(g) : null;
+    const out = [];
+    let missing = 0;
+    for (const d of days) {
+      let row = byM.get(d.slice(0, 7))?.[d];
+      if (row) { out.push({ d, v: row.map(x => x / 10) }); continue; }
+      if (rec) {   // not in the files yet (today, or the Action has not run): sum the hours of that day
+        const t0 = ilTime(d), t1 = Math.min(ilTime(addDays(d, 1)), Date.now());
+        const ks = rec.t.map((t, k) => t > t0 && t <= t1 ? k : -1).filter(k => k >= 0);
+        if (ks.length) { out.push({ d, v: rec.v.map(a => ks.reduce((s, k) => s + (a[k] || 0), 0)), part: d === today }); continue; }
+      }
+      missing++; out.push({ d, v: null });
+    }
+    return { days: out, missing };
+  }
+  async function histCompute() {
+    const H = S.hist, g = await loadGrid(), now = Date.now(), today = ilDate(now);
+    let vals, info = "", scale = SCALES.mid, daily = null;
+    if (H.period === "24h" || H.period === "3d") {
+      const rec = await loadRecent(g);
+      if (!rec) throw new Error("offline");
+      const t0 = now - (H.period === "24h" ? 24 : 72) * 3600e3;
+      const ks = rec.t.map((t, k) => t > t0 && t <= now ? k : -1).filter(k => k >= 0);
+      vals = rec.v.map(a => ks.reduce((s, k) => s + (a[k] || 0), 0));
+      scale = SCALES.short;
+      daily = await dailyRange(g, addDays(today, H.period === "24h" ? -1 : -3), today);
+      info = `${fullLbl(t0).split(" · ")[0]} ${timeLbl(t0)} עד עכשיו`;
+    } else {
+      let from, to = today;
+      if (H.period === "7d") from = addDays(today, -6);
+      else if (H.period === "30d") from = addDays(today, -29);
+      else if (H.period === "365d") from = addDays(today, -364);
+      else if (H.period === "season") from = seasonStart();
+      else { from = H.from || addDays(today, -6); to = H.to && H.to <= today ? H.to : today; if (from > to) [from, to] = [to, from]; }
+      const r = await dailyRange(g, from, to);
+      daily = r;
+      vals = g.pts.map((p, n) => r.days.reduce((s, x) => s + (x.v ? x.v[n] : 0), 0));
+      const nd = r.days.length;
+      scale = nd <= 3 ? SCALES.short : nd <= 45 ? SCALES.mid : SCALES.long;
+      info = `${dayLbl(from)} עד ${to === today ? "היום" : dayLbl(to)} · ${nd} ימים` + (r.missing ? ` · חסרים נתונים ל-${r.missing} ימים` : "");
+    }
+    Object.assign(H, { vals, info, scale, daily, g });
+    return H;
+  }
+  async function renderHist(body) {
+    const H = S.hist;
+    body.append(h("div", { class: "chips" }, ...PERIODS.map(([v, t]) => h("button", { class: "chip", type: "button", "aria-pressed": String(H.period === v), onclick: () => { H.period = v; render(); } }, t))));
+    if (H.period === "custom") {
+      const today = ilDate(Date.now());
+      if (!H.from) { H.from = addDays(today, -6); H.to = today; }
+      body.append(h("div", { class: "row2" },
+        h("label", { class: "f" }, h("h4", {}, "מתאריך"), h("input", { type: "date", value: H.from, max: today, min: "2025-11-25", onchange: e => { H.from = e.target.value; render(); } })),
+        h("label", { class: "f" }, h("h4", {}, "עד תאריך"), h("input", { type: "date", value: H.to, max: today, min: "2025-11-25", onchange: e => { H.to = e.target.value; render(); } }))));
+    }
+    const box = h("div", {}, h("div", { class: "empty" }, SPIN(), " מחשב כמה גשם ירד…"));
+    body.append(box);
+    const tok = S.tok = (S.tok || 0) + 1;
+    try { await histCompute(); } catch (e) { if (tok !== S.tok) return; box.replaceChildren(h("div", { class: "warn" }, "לא הצלחתי להביא נתוני גשם. בדקו את החיבור ונסו שוב.")); return; }
+    if (tok !== S.tok || S.tab !== "hist") return;
+    showField(H.g, H.vals, H.scale);
+    const g = H.g, inland = g.pts.map((p, n) => [n, p]).filter(([n, p]) => insideOutline(g, p[1], p[0]));
+    const vIn = inland.map(([n]) => H.vals[n]);
+    const avg = vIn.reduce((s, v) => s + v, 0) / (vIn.length || 1), mx = Math.max(...vIn);
+    const mxP = inland[vIn.indexOf(mx)]?.[1];
+    const cities = CITIES.map(([n, la, lo]) => [n, la, lo, sample(g, H.vals, la, lo) ?? 0]).sort((a, b) => b[3] - a[3]);
+    const cmax = Math.max(1, cities[0][3]);
+    box.replaceChildren(
+      h("div", { class: "empty", style: "padding:2px 0 0;font-size:12px" }, H.info),
+      h("div", { class: "stat" },
+        h("div", {}, h("small", {}, "ממוצע בכל הארץ"), h("b", {}, mm(avg), h("small", {}, " מ״מ"))),
+        h("div", { style: "cursor:pointer", onclick: () => mxP && pick({ lat: mxP[0], lng: mxP[1] }, true) }, h("small", {}, "הכי גשום"), h("b", {}, mm(mx), h("small", {}, " מ״מ")), h("small", {}, mxP ? "ליד " + nearCity(mxP[0], mxP[1]) : ""))),
+      rainLegend(H.scale),
+      S.pt ? h("div", { id: "wx-pt" }) : h("div", { class: "an", id: "wx-pt" }, "לחצו על נקודה במפה כדי לראות כמה גשם ירד בה, יום אחרי יום."),
+      h("h4", {}, "ביישובים"),
+      h("ul", { class: "cities" }, ...cities.map(([n, la, lo, v]) => h("li", {}, h("button", { type: "button", onclick: () => pick({ lat: la, lng: lo }, true) },
+        h("span", {}, n), h("span", { class: "bar", style: `width:${Math.max(1, v / cmax * 100)}%;background:${colorOf(v, H.scale) || "#d1d5db"}` }), h("span", { class: "v" }, mm(v)))))),
+      h("div", { class: "src" }, "הכמויות הן הערכה מניתוח מודלים של מזג האוויר (",
+        h("a", { href: "https://open-meteo.com", target: "_blank", rel: "noopener" }, "Open-Meteo"),
+        ", כל 10 ק״מ), לא מדידה של תחנות. בגשם מקומי (סופות רעמים) הטעות יכולה להיות גדולה. לתמונה האמיתית מהשמיים: לשונית ״מכ״ם״, עם תאריך ושעה."));
+    if (S.pt) histPoint();
+  }
+  const insideOutline = (g, x, y) => { let c = false; const P = g.outline; for (let k = 0; k < P.length - 1; k++) { const [x1, y1] = P[k], [x2, y2] = P[k + 1]; if ((y1 > y) !== (y2 > y) && x < (x2 - x1) * (y - y1) / (y2 - y1) + x1) c = !c; } return c; };
+  const nearCity = (la, lo) => CITIES.reduce((b, c) => { const d = Math.hypot((c[2] - lo) * 0.85, c[1] - la); return d < b[1] ? [c[0], d] : b; }, ["", 9])[0];
+
+  function histPoint() {
+    const H = S.hist, box = $("wx-pt"); if (!box || !H.vals || !S.pt) return;
+    const { lat, lng } = S.pt, g = H.g;
+    const v = sample(g, H.vals, lat, lng);
+    if (v == null) { box.className = "warn"; box.replaceChildren("הנקודה מחוץ לאזור שיש לו נתוני גשם (ישראל, יהודה ושומרון ורמת הגולן)."); return; }
+    const days = (H.daily?.days || []).map(x => ({ d: x.d, v: x.v ? sample(g, x.v, lat, lng) ?? 0 : null, part: x.part }));
+    const wet = days.filter(x => x.v != null && x.v >= 1);
+    const top = days.filter(x => x.v != null).sort((a, b) => b.v - a.v)[0];
+    const lastWet = [...days].reverse().find(x => x.v != null && x.v >= 1);
+    box.className = "pt";
+    const parts = [];
+    if (days.length > 1) parts.push(`${wet.length} ימי גשם (מעל 1 מ״מ)`);
+    if (top && top.v >= 1 && days.length > 1) parts.push(`הכי גשום: ${dayLbl(top.d)}, ${mm(top.v)} מ״מ`);
+    if (lastWet && days.length > 1) parts.push(`גשם אחרון: ${lastWet.d === ilDate(Date.now()) ? "היום" : dayLbl(lastWet.d)}`);
+    box.replaceChildren(
+      h("button", { class: "x", type: "button", onclick: () => { clearPoint(); render(); } }, "✕"),
+      h("div", { style: "font-size:12px;opacity:.8" }, `${nearCity(lat, lng) ? "ליד " + nearCity(lat, lng) + " · " : ""}${lat.toFixed(3)}, ${lng.toFixed(3)}`),
+      h("div", { class: "big" }, mm(v), h("span", { style: "font-size:15px;font-weight:500" }, " מ״מ")),
+      h("div", { class: "sub" }, parts.join(" · ") || (v < 0.5 ? "כמעט לא ירד כאן גשם בתקופה הזו." : "")),
+      days.length > 1 ? barChart(days.length > 62 ? byMonth(days) : days, H.scale) : null);
+  }
+  const byMonth = days => { const m = new Map(); for (const x of days) { const k = x.d.slice(0, 7); m.set(k, (m.get(k) || 0) + (x.v || 0)); } return [...m].map(([k, v]) => ({ d: k, v, month: true })); };
+  function barChart(rows, scale) {
+    const W = 300, Ht = 70, n = rows.length, bw = W / n, mx = Math.max(1, ...rows.map(r => r.v || 0));
+    const s = svgEl("svg", { class: "ch", viewBox: `0 0 ${W} ${Ht + 14}`, style: "margin-top:10px" });
+    rows.forEach((r, k) => {
+      const v = r.v || 0, hh = v / mx * Ht;
+      if (r.v == null) s.append(svgEl("rect", { x: W - (k + 1) * bw + bw * 0.15, y: Ht - 2, width: bw * 0.7, height: 2, fill: "rgba(255,255,255,.25)" }));
+      else s.append(svgEl("rect", { x: W - (k + 1) * bw + bw * 0.15, y: Ht - hh, width: Math.max(1, bw * 0.7), height: Math.max(v > 0.05 ? 1 : 0, hh), rx: 1.5, fill: colorOf(v, scale.map(x => x * (r.month ? 1 : 0.2))) || "#4aa6e8", opacity: r.part ? 0.6 : 1 }));
+      const lblEvery = n <= 8 ? 1 : n <= 31 ? 7 : n <= 92 ? 14 : 1;
+      if (k % lblEvery === 0 || k === n - 1) {
+        const [y, m, d] = r.d.split("-").map(Number);
+        const t = svgEl("text", { x: W - (k + 0.5) * bw, y: Ht + 11, "text-anchor": "middle", fill: "rgba(255,255,255,.7)" });
+        t.textContent = r.month ? `${m}/${String(y).slice(2)}` : n <= 8 ? dayLbl(r.d) : `${d}.${m}`; s.append(t);
+      }
+    });
+    const t = svgEl("text", { x: 2, y: 8, "text-anchor": "start", fill: "rgba(255,255,255,.7)" }); t.textContent = `${mm(mx)} מ״מ`; s.append(t);
+    s.querySelectorAll("text").forEach(x => x.style.fill = "rgba(255,255,255,.7)");
+    return s;
+  }
+
+  // ======================================================================================
+  // Forecast: 7 models for the whole grid in one request (Open-Meteo counts it as ~400 calls)
+  // ======================================================================================
+  let fcP = null, fcAt = 0;
+  function loadFc(g) {
+    if (!fcP || Date.now() - fcAt > 60 * 60e3) {
+      fcAt = Date.now();
+      fcP = getJSON(`${OM}?${latlonQS(g)}&hourly=precipitation&models=${MODELS.map(m => m[0]).join(",")}&forecast_days=7&timeformat=unixtime&timezone=Asia%2FJerusalem`, 60000)
+        .then(j => {
+          const t = j[0].hourly.time.map(x => x * 1000);
+          const by = {};
+          for (const [m] of MODELS) by[m] = j.map(l => l.hourly["precipitation_" + m]);
+          return { t, by, at: Date.now() };
+        }).catch(e => { fcP = null; throw e; });
+    }
+    return fcP;
+  }
+  // forecast windows: whole days (Israel) or 3-hour steps, from now on
+  function fcWindows(t) {
+    const now = Date.now(), today = ilDate(now), out = { days: [], steps: [] };
+    for (let k = 0; k < 7; k++) { const d = addDays(today, k), t0 = Math.max(ilTime(d), now - 3600e3), t1 = ilTime(addDays(d, 1)); if (t1 <= t[t.length - 1] + 3600e3) out.days.push({ d, t0, t1, lbl: k === 0 ? "היום" : k === 1 ? "מחר" : dayLbl(d) }); }
+    out.days.push({ d: "all", t0: now - 3600e3, t1: t[t.length - 1] + 1, lbl: "כל השבוע" });
+    let s = Math.ceil(now / (3 * 3600e3)) * 3 * 3600e3;
+    for (; s + 3 * 3600e3 <= t[t.length - 1] + 1; s += 3 * 3600e3) out.steps.push({ t0: s, t1: s + 3 * 3600e3 });
+    return out;
+  }
+  // sum of the hours whose period ends within (t0, t1]: precipitation at time t is the hour before t
+  const sumWin = (t, arr, t0, t1) => { let s = 0, any = false; for (let k = 0; k < t.length; k++) if (t[k] > t0 && t[k] <= t1) { if (arr[k] != null) { s += arr[k]; any = true; } } return any ? s : null; };
+  function fcField(F, model, win) {
+    const pick = m => F.by[m].map(a => sumWin(F.t, a, win.t0, win.t1));
+    if (model !== "mean") return pick(model);
+    const all = MODELS.map(([m]) => pick(m));
+    return all[0].map((_, n) => { const vs = all.map(a => a[n]).filter(v => v != null); return vs.length ? vs.reduce((s, v) => s + v, 0) / vs.length : null; });
+  }
+  const modelName = m => m === "mean" ? "ממוצע המודלים" : MODELS.find(x => x[0] === m)[1];
+  async function renderFc(body) {
+    const C = S.fc;
+    body.append(h("div", { class: "chips" },
+      ...[...MODELS.map(([m, n, , , c]) => [m, n, c]), ["mean", "ממוצע", "#111827"]].map(([m, n, c]) => h("button", { class: "chip", type: "button", "aria-pressed": String(C.model === m), onclick: () => { C.model = m; render(); } },
+        h("i", { style: `background:${c}` }), n))));
+    const seg = h("div", { class: "seg", style: "margin:2px 0 8px" },
+      ...[["day", "לפי יום"], ["3h", "כל 3 שעות"]].map(([v, t]) => h("button", { type: "button", "aria-pressed": String(C.mode === v), onclick: () => { C.mode = v; fcPlay(false); render(); } }, t)));
+    body.append(seg);
+    const box = h("div", {}, h("div", { class: "empty" }, SPIN(), " טוען 7 מודלים…"));
+    body.append(box);
+    const tok = S.tok = (S.tok || 0) + 1;
+    let g, F;
+    try { g = await loadGrid(); F = await loadFc(g); } catch (e) { if (tok !== S.tok) return; box.replaceChildren(h("div", { class: "warn" }, "לא הצלחתי להביא את התחזיות. בדקו את החיבור ונסו שוב.")); return; }
+    if (tok !== S.tok || S.tab !== "fc") return;
+    C.g = g; C.F = F;
+    const W = fcWindows(F.t);
+    C.W = W;
+    box.replaceChildren();
+    if (C.mode === "day") {
+      if (C.day >= W.days.length) C.day = 0;
+      box.append(h("div", { class: "chips" }, ...W.days.map((w, k) => h("button", { class: "chip", type: "button", "aria-pressed": String(C.day === k), onclick: () => { C.day = k; drawFc(); box.querySelectorAll(".chips .chip").forEach((b, i) => b.setAttribute("aria-pressed", String(i === k))); } }, w.lbl))));
+    } else {
+      if (C.step >= W.steps.length) C.step = 0;
+      const ctl = h("div", { class: "ctl" },
+        h("button", { class: "rnd", id: "wx-fplay", type: "button", "aria-label": "הפעלה", onclick: () => fcPlay(!C.play) }),
+        h("input", { type: "range", id: "wx-fpos", min: "0", max: String(W.steps.length - 1), value: String(C.step), "aria-label": "זמן", oninput: e => { fcPlay(false); C.step = +e.target.value; drawFc(); } }),
+        h("div", { class: "tm", id: "wx-ftm" }, "—"));
+      ctl.firstChild.innerHTML = PLAY;
+      box.append(ctl);
+    }
+    box.append(h("div", { id: "wx-fleg" }),
+      h("button", { class: "ghost", type: "button", style: "width:100%;margin-top:8px", onclick: () => { C.compare = !C.compare; drawFc(); } }, C.compare ? "הסתרת ההשוואה" : "השוואה: כל המודלים זה לצד זה"),
+      h("div", { id: "wx-minis" }),
+      S.pt ? h("div", { id: "wx-pt" }) : h("div", { class: "an", id: "wx-pt" }, "לחצו על נקודה במפה כדי להשוות בה את כל המודלים, יום אחרי יום."),
+      h("div", { class: "lnks" },
+        h("a", { href: "https://ims.gov.il/he/RiskMaps", target: "_blank", rel: "noopener" }, "מפות מודלים של השירות המטאורולוגי ↗"),
+        h("a", { href: "https://ims.gov.il/he/Forecasts", target: "_blank", rel: "noopener" }, "תחזית רשמית ↗")),
+      h("div", { class: "src" }, `המודלים: ${MODELS.map(m => `${m[1]} (${m[3]})`).join(", ")}. דרך `,
+        h("a", { href: "https://open-meteo.com", target: "_blank", rel: "noopener" }, "Open-Meteo"),
+        `, עודכן ${timeLbl(F.at)}. כשהמודלים חלוקים, התחזית לא בטוחה. כשרובם מסכימים, סביר שזה יקרה.`));
+    drawFc();
+    if (S.pt) fcPoint();
+  }
+  function fcWin() { const C = S.fc; return C.mode === "day" ? C.W.days[C.day] : C.W.steps[C.step]; }
+  function drawFc() {
+    const C = S.fc; if (!C.F || S.tab !== "fc") return;
+    const win = fcWin(); if (!win) return;
+    const vals = fcField(C.F, C.model, win);
+    const long = C.mode === "day" && win.d === "all";
+    const scale = C.mode === "3h" ? SCALES.short : long ? SCALES.mid : SCALES.short;
+    showField(C.g, vals, scale);
+    const leg = $("wx-fleg");
+    if (leg) leg.replaceChildren(rainLegend(scale, `${modelName(C.model)} · ${C.mode === "day" ? win.lbl : "3 שעות"} (מ״מ)`));
+    const tm = $("wx-ftm");
+    if (tm && C.mode === "3h") { tm.replaceChildren(`${timeLbl(win.t0)}–${timeLbl(win.t1)}`, h("small", {}, fullLbl(win.t0).split(" · ")[0])); const p = $("wx-fpos"); if (p) p.value = String(C.step); }
+    const mb = $("wx-minis");
+    if (mb) {
+      mb.replaceChildren();
+      if (C.compare) {
+        const grid = h("div", { class: "minis" });
+        for (const [m, n] of [...MODELS.map(x => [x[0], x[1]]), ["mean", "ממוצע"]]) {
+          const v = fcField(C.F, m, win), inl = v.filter((x, k) => x != null && insideOutline(C.g, C.g.pts[k][1], C.g.pts[k][0]));
+          const avg = inl.reduce((s, x) => s + x, 0) / (inl.length || 1), mx = Math.max(0, ...inl);
+          grid.append(h("button", { type: "button", "aria-pressed": String(C.model === m), onclick: () => { C.model = m; render(); } },
+            paint(C.g, v, scale, 76, { mini: true }), n, h("small", {}, `${mm(avg)} · עד ${mm(mx)}`)));
+        }
+        mb.append(grid, h("div", { class: "empty", style: "font-size:11px;padding:0" }, "מתחת לכל מפה: ממוצע בכל הארץ · המקסימום, במ״מ. לחיצה על מפה מציגה אותה על המפה הגדולה."));
+      }
+    }
+    if (S.pt) fcPointRefresh();
+  }
+  function fcPlay(on) {
+    const C = S.fc; clearInterval(C.play); C.play = null;
+    const b = $("wx-fplay"); if (b) { b.innerHTML = on ? PAUSE : PLAY; b.setAttribute("aria-label", on ? "עצירה" : "הפעלה"); }
+    if (on) C.play = setInterval(() => { C.step = (C.step + 1) % C.W.steps.length; drawFc(); }, 700);
+  }
+
+  // ---------- point: all models side by side, plus the ECMWF ensemble (51 runs) ----------
+  const ptCache = new Map();
+  async function fcPoint() {
+    const box = $("wx-pt"); if (!box || !S.pt) return;
+    const { lat, lng } = S.pt, key = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+    box.className = ""; box.replaceChildren(h("div", { class: "empty" }, SPIN(), " משווה מודלים בנקודה…"));
+    try {
+      let P = ptCache.get(key);
+      if (!P || Date.now() - P.at > 30 * 60e3) {
+        const q = `latitude=${lat.toFixed(3)}&longitude=${lng.toFixed(3)}&forecast_days=7&timeformat=unixtime&timezone=Asia%2FJerusalem`;
+        const [a, e] = await Promise.all([
+          getJSON(`${OM}?${q}&hourly=precipitation,temperature_2m&models=${MODELS.map(m => m[0]).join(",")}`),
+          getJSON(`${ENS}?${q}&hourly=precipitation&models=ecmwf_ifs025`).catch(() => null)]);
+        P = { a, e, at: Date.now() };
+        ptCache.set(key, P);
+      }
+      if (!S.pt || `${S.pt.lat.toFixed(2)},${S.pt.lng.toFixed(2)}` !== key) return;
+      S.fc.P = P;
+      fcPointRefresh();
+    } catch { box.className = "warn"; box.replaceChildren("לא הצלחתי להביא את התחזית לנקודה."); }
+  }
+  function fcPointRefresh() {
+    const box = $("wx-pt"), C = S.fc, P = C.P; if (!box || !P || !C.W || !S.pt) return;
+    const { lat, lng } = S.pt, t = P.a.hourly.time.map(x => x * 1000);
+    const days = C.W.days.filter(w => w.d !== "all");
+    const tab = MODELS.map(([m]) => days.map(w => sumWin(t, P.a.hourly["precipitation_" + m] || [], w.t0, w.t1)));
+    const tot = tab.map(r => r.some(v => v != null) ? r.reduce((s, v) => s + (v || 0), 0) : null);
+    // ensemble: share of the 51 runs with at least 1 mm that day
+    let ensP = null, ensMed = null;
+    if (P.e?.hourly) {
+      const te = P.e.hourly.time.map(x => x * 1000), mem = Object.keys(P.e.hourly).filter(k => k.startsWith("precipitation"));
+      ensP = days.map(w => { const v = mem.map(k => sumWin(te, P.e.hourly[k], w.t0, w.t1)).filter(x => x != null); return v.length ? Math.round(100 * v.filter(x => x >= 1).length / v.length) : null; });
+      const totals = mem.map(k => sumWin(te, P.e.hourly[k], days[0].t0, days[days.length - 1].t1)).filter(x => x != null).sort((a, b) => a - b);
+      if (totals.length) ensMed = { p10: totals[Math.floor(totals.length * 0.1)], p50: totals[Math.floor(totals.length * 0.5)], p90: totals[Math.floor(totals.length * 0.9)] };
+    }
+    // analysis in words
+    const ok = tot.map((v, k) => [MODELS[k], v]).filter(x => x[1] != null).sort((a, b) => b[1] - a[1]);
+    const wetModels = ok.filter(x => x[1] >= 2);
+    const lines = [];
+    if (ok.length) {
+      const hi = ok[0], lo = ok[ok.length - 1];
+      if (hi[1] < 1) lines.push(h("span", {}, h("b", {}, "יבש: "), "כל המודלים צופים כמעט בלי גשם בשבוע הקרוב."));
+      else {
+        lines.push(h("span", {}, h("b", {}, `${wetModels.length} מתוך ${ok.length} מודלים`), " צופים גשם של 2 מ״מ ומעלה השבוע."));
+        lines.push(h("span", {}, " הכי רטוב: ", h("b", {}, `${hi[0][1]} ${mm(hi[1])} מ״מ`), ", הכי יבש: ", h("b", {}, `${lo[0][1]} ${mm(lo[1])} מ״מ`), ". "));
+        const ratio = (hi[1] + 1) / (lo[1] + 1);
+        lines.push(ratio > 4 ? "הפער גדול: התחזית עדיין לא בטוחה, כדאי לבדוק שוב קרוב יותר למועד." : ratio > 2 ? "יש הסכמה שיירד גשם, אבל לא על הכמות." : "המודלים די מסכימים.");
+        const dayWet = days.map((w, k) => [w, tab.filter(r => (r[k] || 0) >= 1).length]).filter(x => x[1] >= Math.ceil(ok.length / 2));
+        if (dayWet.length) lines.push(h("div", { style: "margin-top:4px" }, "רוב המודלים צופים גשם: ", h("b", {}, dayWet.map(x => x[0].lbl).join(", ")), "."));
+      }
+      if (ensMed && hi[1] >= 1) lines.push(h("div", { style: "margin-top:4px" }, `51 התרחישים של ECMWF: בדרך כלל ${mm(ensMed.p10)}–${mm(ensMed.p90)} מ״מ השבוע, באמצע ${mm(ensMed.p50)} מ״מ.`));
+    }
+    // the table: days × models
+    const cell = v => { const c = colorOf(v, SCALES.short); return h("td", { style: c ? `background:${c};color:${v >= 10 ? "#fff" : "#0b2540"}` : "color:#9ca3af" }, v == null ? "—" : v < 0.1 ? "0" : mm(v)); };
+    const table = h("table", { class: "mt" },
+      h("tr", {}, h("th", {}, ""), ...MODELS.map(m => h("th", { style: `color:${m[4]}` }, m[2]))),
+      ...days.map((w, k) => h("tr", {}, h("td", {}, w.lbl), ...tab.map(r => cell(r[k])))),
+      h("tr", { class: "tot" }, h("td", {}, "סה״כ"), ...tot.map(v => h("td", {}, v == null ? "—" : mm(v)))));
+    if (ensP) table.append(h("tr", {}, h("td", { colspan: "8", style: "text-align:right;padding-top:8px;font-size:11px;color:var(--muted)" }, "סיכוי ל-1 מ״מ ומעלה לפי 51 תרחישים של ECMWF:")),
+      h("tr", {}, h("td", { colspan: "8", style: "padding:0" }, h("div", { style: "display:flex;gap:4px" }, ...days.map((w, k) => h("div", { style: `flex:1;text-align:center;font-size:11px;border-radius:6px;padding:3px 0;background:rgba(42,120,214,${(ensP[k] || 0) / 100 * 0.85 + 0.04});color:${(ensP[k] || 0) > 55 ? "#fff" : "#1e3a8a"}` }, `${ensP[k] ?? "—"}%`, h("div", { style: "font-size:9px;opacity:.8" }, w.lbl)))))));
+    // cumulative lines: how much rain each model adds up over the week
+    const chart = cumChart(t, P.a.hourly, days[0].t0, days[days.length - 1].t1);
+    const tempTxt = (() => {
+      const mx = MODELS.map(([m]) => { const a = P.a.hourly["temperature_2m_" + m] || []; return days.map(w => { let x = -99; t.forEach((tt, k) => { if (tt > w.t0 && tt <= w.t1 && a[k] != null) x = Math.max(x, a[k]); }); return x > -99 ? x : null; }); });
+      return days.slice(0, 3).map((w, k) => { const v = mx.map(r => r[k]).filter(x => x != null); return v.length ? `${w.lbl} ${Math.round(Math.min(...v))}°–${Math.round(Math.max(...v))}°` : ""; }).filter(Boolean).join(" · ");
+    })();
+    box.className = "";
+    box.replaceChildren(
+      h("div", { class: "pt", style: "margin-bottom:8px" },
+        h("button", { class: "x", type: "button", onclick: () => { clearPoint(); render(); } }, "✕"),
+        h("div", { style: "font-size:12px;opacity:.8" }, `${nearCity(lat, lng) ? "ליד " + nearCity(lat, lng) + " · " : ""}${lat.toFixed(3)}, ${lng.toFixed(3)}`),
+        h("div", { class: "big" }, ok.length ? `${mm(ok[ok.length - 1][1])}–${mm(ok[0][1])}` : "—", h("span", { style: "font-size:15px;font-weight:500" }, " מ״מ השבוע")),
+        h("div", { class: "sub" }, tempTxt ? "מקסימום חום לפי המודלים: " + tempTxt : "")),
+      h("div", { class: "an" }, ...lines),
+      table, chart,
+      h("div", { class: "lnks" },
+        h("a", { href: `https://www.meteoblue.com/he/weather/forecast/multimodel/${lat.toFixed(3)}N${lng.toFixed(3)}E`, target: "_blank", rel: "noopener" }, "Meteoblue מודלים ↗"),
+        h("a", { href: `https://www.windy.com/?rain,${lat.toFixed(3)},${lng.toFixed(3)},10`, target: "_blank", rel: "noopener" }, "Windy ↗")));
+  }
+  function cumChart(t, H, t0, t1) {
+    const W = 300, Ht = 90, x = tt => W - (tt - t0) / (t1 - t0) * W;
+    const series = MODELS.map(([m, n, , , c]) => { let s = 0; const pts = [[x(t0), 0]]; t.forEach((tt, k) => { if (tt > t0 && tt <= t1) { s += H["precipitation_" + m]?.[k] || 0; pts.push([x(tt), s]); } }); return { n, c, pts, s }; });
+    const mx = Math.max(2, ...series.map(s => s.s));
+    const svg = svgEl("svg", { class: "ch", viewBox: `0 -6 ${W} ${Ht + 22}`, style: "margin-top:12px" });
+    for (let d = Math.ceil(t0 / 86400e3) * 86400e3; d < t1; d += 86400e3) { const xx = x(ilTime(ilDate(d))); if (xx > 0 && xx < W) svg.append(svgEl("line", { x1: xx, x2: xx, y1: 0, y2: Ht, stroke: "rgba(17,24,39,.07)" })); }
+    for (const s of series) svg.append(svgEl("polyline", { points: s.pts.map(([a, b]) => `${a.toFixed(1)},${(Ht - b / mx * Ht).toFixed(1)}`).join(" "), fill: "none", stroke: s.c, "stroke-width": "1.8", "stroke-linejoin": "round" }));
+    const t1t = svgEl("text", { x: W - 2, y: Ht + 12, "text-anchor": "end" }); t1t.textContent = "עכשיו"; svg.append(t1t);
+    const t2t = svgEl("text", { x: 2, y: Ht + 12, "text-anchor": "start" }); t2t.textContent = "בעוד שבוע"; svg.append(t2t);
+    const t3t = svgEl("text", { x: 2, y: 2, "text-anchor": "start" }); t3t.textContent = `${mm(mx)} מ״מ`; svg.append(t3t);
+    return h("div", {}, h("h4", { style: "margin:12px 0 0" }, "גשם מצטבר לפי כל מודל"), svg,
+      h("div", { class: "legend", style: "gap:8px;margin-top:4px" }, ...series.map(s => h("span", { style: "font-size:11px" }, h("i", { style: `background:${s.c};width:12px;height:3px;display:inline-block;margin-inline-end:4px;vertical-align:middle` }), s.n))));
+  }
+
+  // ======================================================================================
+  // Panel
+  // ======================================================================================
+  const btn = h("button", { class: "icon-btn glass", id: "wx-btn", type: "button", title: "מזג אוויר: מכ״ם, גשם ותחזית", "aria-label": "מזג אוויר", "aria-expanded": "false" });
+  btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 15.5a4.5 4.5 0 1 1 1.1-8.86A5.5 5.5 0 0 1 18.5 9a3.5 3.5 0 0 1-.5 6.97"/><path d="M8 18.5l-1 2M12 18.5l-1 2M16 18.5l-1 2"/></svg>';
+  const tripBtn = $("trip-btn"); tripBtn ? tripBtn.before(btn) : document.querySelector(".top")?.append(btn);
+  const panel = h("div", { class: "tp wxp glass", id: "wxp", role: "dialog", "aria-label": "מזג אוויר" });
+  document.body.append(panel);
+  const ORDER = ["peek", "half", "full"];
+  const sheet = s => { panel.dataset.sheet = s; };
+  (() => {   // drag the sheet on phones
+    let y0 = 0, dy = 0, mine = false;
+    panel.addEventListener("touchstart", e => { const body = panel.querySelector(".tp-b"); y0 = e.touches[0].clientY; dy = 0; mine = !body || !body.contains(e.target) || panel.dataset.sheet !== "full" || body.scrollTop <= 0; if (e.target.closest("input[type=range]")) mine = false; }, { passive: true });
+    panel.addEventListener("touchmove", e => { if (!mine) return; dy = e.touches[0].clientY - y0; const body = panel.querySelector(".tp-b"); if (body && body.contains(e.target) && panel.dataset.sheet === "full" && dy < 0) mine = false; }, { passive: true });
+    panel.addEventListener("touchend", () => { if (!mine || Math.abs(dy) < 40) return; const i = ORDER.indexOf(panel.dataset.sheet || "half"); sheet(ORDER[Math.max(0, Math.min(2, i + (dy < 0 ? 1 : -1)))]); mine = false; });
+  })();
+
+  function render() {
+    const scrollY = panel.querySelector(".tp-b")?.scrollTop || 0;
+    const head = h("div", { class: "tp-h" },
+      h("div", { style: "flex:1;font-size:19px;font-weight:700" }, "מזג אוויר"),
+      h("button", { class: "close", type: "button", "aria-label": "סגירה", style: "position:static", onclick: close }));
+    head.lastChild.innerHTML = '<svg viewBox="0 0 14 14" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="width:14px;height:14px"><path d="M2 2l10 10M12 2 2 12"/></svg>';
+    const tabs = h("div", { class: "seg tabs" }, ...[["radar", "מכ״ם"], ["hist", "גשם שירד"], ["fc", "תחזית מודלים"]].map(([v, t]) =>
+      h("button", { type: "button", "aria-pressed": String(S.tab === v), onclick: () => setTab(v) }, t)));
+    const body = h("div", { class: "tp-b" });
+    panel.replaceChildren(h("button", { class: "grab", type: "button", "aria-label": "הגדלה / הקטנה", onclick: () => { const i = ORDER.indexOf(panel.dataset.sheet || "half"); sheet(ORDER[(i + 1) % 3]); } }), head, tabs, body);
+    if (S.tab === "radar") renderRadar(body); else if (S.tab === "hist") renderHist(body); else renderFc(body);
+    if (S.tab === "radar" && S.radar.frames.length) { radarUI(); radarShow(S.radar.i); }
+    body.scrollTop = scrollY;
+  }
+  function setTab(v) {
+    if (v === S.tab) return;
+    S.tab = v; S.tok = (S.tok || 0) + 1;
+    fcPlay(false);
+    if (v === "radar") { hideField(); render(); radarStart(); }
+    else { radarStop(); render(); }
+    store.set("hf_wx_tab", v);
+  }
+  function open(tab) {
+    HF.closeCard(); HF.toggleLayers(false); window.HFPlanner?.close?.();
+    S.open = true; panel.classList.add("open"); btn.setAttribute("aria-expanded", "true");
+    if (tab) S.tab = tab; else S.tab = store.get("hf_wx_tab") || "radar";
+    sheet(matchMedia("(max-width: 640px)").matches ? "half" : "full");
+    render();
+    if (S.tab === "radar") radarStart();
+  }
+  function close() {
+    S.open = false; S.tok = (S.tok || 0) + 1;
+    panel.classList.remove("open"); btn.setAttribute("aria-expanded", "false");
+    radarStop(); fcPlay(false); hideField(); clearPoint();
+  }
+  function clearPoint() { S.pt = null; S.marker?.remove(); S.marker = null; }
+  function pick(ll, fly) {
+    S.pt = { lat: ll.lat, lng: ll.lng };
+    S.marker?.remove();
+    S.marker = new maplibregl.Marker({ color: "#111827", scale: 0.7 }).setLngLat([ll.lng, ll.lat]).addTo(map);
+    if (fly) map.easeTo({ center: [ll.lng, ll.lat], zoom: Math.max(map.getZoom(), 8.5) });
+    if (panel.dataset.sheet === "peek") sheet("half");
+    if (S.tab === "hist") { if ($("wx-pt")) histPoint(); else render(); $("wx-pt")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+    else if (S.tab === "fc") { if ($("wx-pt")) fcPoint(); else render(); $("wx-pt")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+  }
+  btn.addEventListener("click", () => S.open ? close() : open());
+
+  window.HFWeather = {
+    open, close,
+    isOpen: () => S.open,
+    // a tap on the map while the panel is open picks the point (rain history / model comparison there)
+    mapClick(ll) { if (!S.open) return false; if (S.tab !== "radar") pick(ll); return true; },
+  };
+})();

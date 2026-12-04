@@ -197,7 +197,7 @@
   }
   let pickCb = null;
   const api = window.HFPlanner = {
-    open, mapPick(lnglat) {
+    open, close, mapPick(lnglat) {
       if (!pickCb) return false;
       const cb = pickCb; pickCb = null;
       $("tp").classList.remove("picking"); HF.hideHint();
@@ -700,7 +700,7 @@
   btn.addEventListener("click", () => panel.classList.contains("open") ? close() : open());
 
   function open(opts = {}) {
-    HF.closeCard(); HF.toggleLayers(false);
+    HF.closeCard(); HF.toggleLayers(false); window.HFWeather?.close?.();
     if (opts.plan) { plan = opts.plan; view = "result"; }
     else if (opts.dest) { if (!plan || view === "list") plan = blank(); plan.dest = opts.dest; view = "edit"; result = null; }
     else if (!plan) view = (store.get("hf_trips") || []).length ? "list" : (plan = blank(), "edit");

@@ -261,7 +261,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
       <span><svg viewBox="0 0 34 10"><path d="M1 5h32" stroke="#fff" stroke-width="5"/><path d="M1 5h32" stroke="#dc2626" stroke-width="2.6"/></svg>שביל מסומן</span>
     </div>
     <label class="row">חניונים ונקודות מפגש<input type="checkbox" class="sw" id="meet" checked></label>
-    <label class="row">מכ״ם גשם חי<input type="checkbox" class="sw" id="radar"></label>
+    <input type="checkbox" id="radar" hidden><button class="btn" id="wx-open" type="button" style="margin:4px 0 2px">מזג אוויר: מכ״ם, גשם שירד ותחזית מודלים</button>
     <label class="row">שמורות ושטחי אש<input type="checkbox" class="sw" id="zones" checked></label>
     <label class="row">נחלים<input type="checkbox" class="sw" id="streams" checked></label>
     <label class="row">נקודות עניין<input type="checkbox" class="sw" id="pois" checked></label>
@@ -1270,6 +1270,7 @@ map.on("contextmenu", e => { e.originalEvent.preventDefault(); lpCancel(); if (!
 map.on("click", e => {
   if (lpFired) { lpFired = false; return; }
   if (window.HFPlanner?.mapPick?.(e.lngLat)) return;
+  if (window.HFWeather?.mapClick?.(e.lngLat)) return;
   if ($("layers").classList.contains("open")) { toggleLayers(false); return; }
   if (rt.on) { addWp(e.lngLat); return; }
   const q = (layers) => map.queryRenderedFeatures(e.point, { layers: layers.filter(l => map.getLayer(l) && map.getLayoutProperty(l, "visibility") !== "none") });
@@ -1659,7 +1660,7 @@ function tilesFor(b, z0, z1) {
 }
 // everything besides map tiles that the page needs with no network: data, scripts, fonts for labels, icons
 function offlineExtras() {
-  const urls = ["./", "index.html", "planner.js?v=15", "manifest.webmanifest", "icon.png", "data/ims.json",
+  const urls = ["./", "index.html", "planner.js?v=16", "weather.js?v=1", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
     ...["streams", "basins_main", "basins_main_labels", "basins_sub", "basins_sub_labels", "pois", "trails", "zones", "meet", "parking"].map(n => `data/${n}.js`)];
   for (const sc of document.querySelectorAll("script[src], link[rel=stylesheet][href]")) urls.push(sc.src || sc.href);
   const st = map.getStyle(), gl = st?.glyphs;
@@ -1743,6 +1744,8 @@ window.HF = { map, store, loadData, buildIndex, fitTo, closeCard, toggleLayers, 
   hideHint };
 }
 </script>
-<script src="planner.js?v=15"></script>
+<script src="planner.js?v=16"></script>
+<script src="weather.js?v=1"></script>
+<script>document.getElementById("wx-open")?.addEventListener("click", () => window.HFWeather?.open("radar"));</script>
 </body>
 </html>

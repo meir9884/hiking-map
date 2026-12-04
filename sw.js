@@ -1,7 +1,7 @@
 // Offline support: app shell + data are cached as they are used; map tiles are cached cache-first
 // (the page's "save area" button fills the same tile cache ahead of a trip).
-const SHELL = "hf-shell-v16", TILES = "hf-tiles", DATA = "hf-data";   // DATA and TILES survive app updates
-const PRECACHE = ["./", "index.html", "planner.js?v=15", "manifest.webmanifest", "icon.png"];
+const SHELL = "hf-shell-v17", TILES = "hf-tiles", DATA = "hf-data";   // DATA and TILES survive app updates
+const PRECACHE = ["./", "index.html", "planner.js?v=16", "weather.js?v=1", "data/wxgrid.json", "manifest.webmanifest", "icon.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
@@ -11,7 +11,7 @@ self.addEventListener("activate", e => {
 });
 
 const TILE_HOSTS = ["tiles.openfreemap.org", "s3.amazonaws.com", "israelhiking.osm.org.il", "tile.opentopomap.org"];
-const LIVE_HOSTS = ["api.open-meteo.com", "api.rainviewer.com", "tilecache.rainviewer.com"];
+const LIVE_HOSTS = ["api.open-meteo.com", "ensemble-api.open-meteo.com", "ims.gov.il", "api.rainviewer.com", "tilecache.rainviewer.com"];
 
 async function cacheFirst(req, name) {
   const hit = await caches.match(req);
