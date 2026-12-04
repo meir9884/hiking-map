@@ -397,41 +397,63 @@
       }
       return best;
     };
-    // two cars on the same road make no sense: a driver whose way overlaps another car's joins it,
-    // picked up at home or leaving the car at a car park on the other car's way. "solo" keeps the own car.
+    // two cars on the same road make no sense. Try every choice of which drivers keep their car; everyone else
+    // joins a car (picked up at home, or leaving their car at a car park on its way). The cheapest total wins:
+    // all cars' driving + everyone's drive to a car park + 5 min per switch (a switch must be worth it).
+    // "solo" keeps the own car.
+    var merges = [];
     {
-      const seatsLeft = () => cars.reduce((s, c) => s + c.seats, 0) - pass.length;
-      const carriers = new Set();
-      var merges = [];
-      for (;;) {
-        let best = null;
-        for (const A of cars) {
-          if (A.d.solo || A.d.via || carriers.has(A) || pass.some(p => p.ride === A.d.id)) continue;
-          const hA = idx.get("from:" + A.d.id), soloA = D(hA, A.iT);
-          for (const B of cars) {
-            if (B === A || B.direct !== A.direct || pass.filter(p => p.ride === B.d.id).length >= B.seats) continue;
-            const hB = idx.get("from:" + B.d.id), base = D(hB, B.iT);
-            // the joining driver gives up a seat count of their own car; the others still need room
-            if (seatsLeft() - A.seats < 1) continue;
-            const opts = [{ im: hA, reach: 0, m: null }, ...cands.map(m => ({ im: idx.get("cand:" + m.name), m, reach: D(hA, idx.get("cand:" + m.name)) }))];
-            for (const o of opts) {
-              const extra = D(hB, o.im) + PICK_MIN * 60 + D(o.im, B.iT) - base;
-              const save = soloA - o.reach;                     // driving time of A's car that disappears
-              if (o.m && o.reach > Math.min(soloA * 0.6, 30 * 60)) continue;     // nobody drives alone for long just to switch cars
+      const home = c => idx.get("from:" + c.d.id);
+      const base = new Map(cars.map(c => [c, D(home(c), c.iT)]));
+      const capOf = b => Math.max(12 * 60, Math.min(45 * 60, b * 0.15));     // a long trip is worth a longer detour
+      const movable = cars.filter(A => !A.d.solo && !A.d.via && !pass.some(p => p.ride === A.d.id)).slice(0, 8);
+      const optsOf = new Map(movable.map(A => [A, [{ im: home(A), reach: 0, m: null },
+        ...cands.map(m => ({ im: idx.get("cand:" + m.name), m, reach: D(home(A), idx.get("cand:" + m.name)) }))
+          .filter(o => o.reach <= Math.min(base.get(A) * 0.6, 30 * 60))]]));      // nobody drives alone for long just to switch cars
+      const fixedRiders = c => pass.filter(p => p.ride === c.d.id).length;
+      let best = null;
+      for (let mask = 0; mask < 1 << movable.length; mask++) {
+        const X = movable.filter((_, i) => mask >> i & 1), C = cars.filter(c => !X.includes(c));
+        if (!C.length || C.reduce((s, c) => s + c.seats, 0) < pass.length + X.length) continue;
+        const st = new Map(C.map(c => [c, []]));
+        const cost = (c, arr = st.get(c)) => routeCost({ ...c, stops: arr.map(x => x.p) });
+        let left = [...X], ok = true;
+        while (left.length && ok) {
+          let b = null;
+          for (const A of left) for (const B of C) {
+            if (B.direct !== A.direct || st.get(B).length + fixedRiders(B) >= B.seats) continue;
+            const cur = cost(B);
+            for (const o of optsOf.get(A)) {
               if (noMerge.has(`${A.d.id}|${B.d.id}|${o.m?.name || ""}`)) continue;
-              if (extra > Math.max(12 * 60, Math.min(30 * 60, base * 0.12)) || save < extra + 5 * 60) continue;
-              const score = save - extra * 1.5 - o.reach * 0.2 - (o.m?.park === "c" ? 120 : 0);
-              if (!best || score > best.score) best = { A, B, ...o, extra, score };
+              const p = { ...A.d, car: false, ride: B.d.id, at: o.m ? { name: o.m.name, lat: o.m.lat, lng: o.m.lng } : null, _ati: o.im };
+              for (let pos = 0; pos <= st.get(B).length; pos++) {
+                const arr = [...st.get(B)]; arr.splice(pos, 0, { A, o, p });
+                const add = cost(B, arr) - cur + o.reach + (o.m ? 12 * 60 : 0) + (o.m?.park === "c" ? 120 : 0);   // leaving the car at a lot is a hassle
+                if (!b || add < b.add) b = { A, B, arr, add };
+              }
             }
           }
+          if (!b) ok = false; else { st.set(b.B, b.arr); left = left.filter(a => a !== b.A); }
         }
-        if (!best) break;
-        const { A, B, m, extra } = best;
-        cars.splice(cars.indexOf(A), 1); carriers.add(B); merges.push({ key: `${A.d.id}|${B.d.id}|${m?.name || ""}`, B });
-        const p = { ...A.d, car: false, ride: B.d.id, at: m ? { name: m.name, lat: m.lat, lng: m.lng } : null, _ati: best.im };
-        pass = [...pass, p];
-        tips.push({ txt: `${A.d.name || "נהג"} מצטרף/ת לרכב של ${B.d.name || "נהג"}` + (m ? ` וחונה ב${m.name}` : " (איסוף מהבית)") +
-          `: רכב אחד פחות על אותה דרך, תוספת של כ-${durTxt(Math.max(60, extra))} לנהג.`, apply: () => { A.d.solo = true; }, label: "כל אחד ברכב שלו" });
+        if (!ok) continue;
+        let sum = X.length * 5 * 60;
+        for (const c of C) {
+          const n = st.get(c).length, det = cost(c) - base.get(c);
+          if (n && det > capOf(base.get(c)) + (n - 1) * 5 * 60) { ok = false; break; }   // the driver's detour stays reasonable
+          sum += cost(c) + st.get(c).reduce((s, x) => s + x.o.reach + (x.o.m ? 12 * 60 : 0), 0);
+        }
+        if (ok && (!best || sum < best.sum)) best = { sum, st };
+      }
+      if (best) for (const [B, arr] of best.st) {
+        if (!arr.length) continue;
+        const det = routeCost({ ...B, stops: arr.map(x => x.p) }) - base.get(B);
+        for (const { A, o, p } of arr) {
+          cars.splice(cars.indexOf(A), 1);
+          merges.push({ key: `${A.d.id}|${B.d.id}|${o.m?.name || ""}`, B });
+          pass = [...pass, p];
+          tips.push({ txt: `${A.d.name || "נהג"} מצטרף/ת לרכב של ${B.d.name || "נהג"}` + (o.m ? ` וחונה ב${o.m.name}` : " (איסוף מהבית)") +
+            `: רכב אחד פחות על אותה דרך, תוספת של כ-${durTxt(Math.max(60, det))} ל${B.d.name || "נהג"}.`, apply: () => { A.d.solo = true; }, label: "כל אחד ברכב שלו" });
+        }
       }
     }
     // fixed choices first, then cheapest insertion for the rest
