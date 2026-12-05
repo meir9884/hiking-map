@@ -1,8 +1,9 @@
 """Rebuild data/streams.js at full OSM detail (no simplification, rounded to ~1 m).
 Keeps the same streams (names), order and properties as the current file.
-usage: python3 -I build_streams.py <osm dir with part*.json> <current streams.js> <out streams.js>"""
+usage: python3 -I build_streams.py <osm dir with part*.json> <current streams.js> <out streams.js> [fresh.json ...]
+fresh.json: newer Overpass answers (out geom); every stream named there is replaced by its ways there."""
 import glob, json, sys
-ODIR, CUR, OUT = sys.argv[1:4]
+ODIR, CUR, OUT = sys.argv[1:4]; FRESH = sys.argv[4:]
 s = open(CUR).read(); cur = json.loads(s[s.index('"]=') + 3:].strip().rstrip(";"))["features"]
 ways = {}
 for fn in sorted(glob.glob(f"{ODIR}/part*.json")):
@@ -12,6 +13,12 @@ by = {}
 for e in ways.values():
     t = e["tags"]; n = t.get("name:he") or t.get("name")
     if n: by.setdefault(n, []).append([(p["lon"], p["lat"]) for p in e["geometry"]])
+fresh = {}
+for fn in FRESH:
+    for e in json.load(open(fn))["elements"]:
+        t = e.get("tags", {}); n = t.get("name:he") or t.get("name")
+        if n and e.get("geometry"): fresh.setdefault(n, []).append([(p["lon"], p["lat"]) for p in e["geometry"]])
+by.update(fresh)
 
 def join(lines):
     lines = [l[:] for l in lines if len(l) > 1]; out = []
