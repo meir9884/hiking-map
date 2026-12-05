@@ -284,34 +284,58 @@
     ["בית סאחור", 31.701, 35.226, 1.1], ["חברון", 31.532, 35.095, 2.4], ["יריחו", 31.866, 35.45, 1.6], ["טובאס", 32.321, 35.37, 1.2],
     ["סלפית", 32.084, 35.181, 1.1], ["יטא", 31.448, 35.09, 1.6], ["דורא", 31.507, 35.028, 1.4], ["חלחול", 31.58, 35.099, 1.3],
     ["בני נעים", 31.516, 35.164, 1.2], ["קבאטיה", 32.41, 35.281, 1.2], ["ענבתא", 32.307, 35.118, 0.9], ["חווארה", 32.153, 35.256, 0.8],
-    ["אל עיזריה", 31.771, 35.266, 1], ["אבו דיס", 31.762, 35.262, 0.9], ["בית אומר", 31.62, 35.104, 0.9], ["סינג׳יל", 32.032, 35.264, 0.7]];
+    ["אל עיזריה", 31.771, 35.266, 1], ["אבו דיס", 31.762, 35.262, 0.9], ["בית אומר", 31.62, 35.104, 0.9], ["סינג׳יל", 32.032, 35.264, 0.7],
+    ["עזון", 32.174, 35.058, 0.8], ["ביתא", 32.143, 35.285, 0.7], ["עקרבא", 32.128, 35.343, 0.7], ["בית פג׳אר", 31.627, 35.157, 0.8],
+    ["אל ח׳דר", 31.692, 35.166, 0.8], ["נחאלין", 31.687, 35.12, 0.7], ["תרקומיא", 31.576, 35.016, 0.8], ["סעיר", 31.578, 35.144, 0.8],
+    ["ערבה", 32.408, 35.197, 0.8], ["יעבד", 32.447, 35.17, 0.8], ["בורקין", 32.457, 35.262, 0.6], ["ביר זית", 31.972, 35.193, 0.8],
+    ["תורמוס עיא", 32.035, 35.287, 0.6], ["אל מוע׳ייר", 31.993, 35.346, 0.6], ["דיר שרף", 32.253, 35.19, 0.6], ["בית פוריכ", 32.17, 35.33, 0.7]];
   function decode6(str) {
     const out = []; let i = 0, lat = 0, lng = 0;
     const next = () => { let r = 0, sh = 0, b; do { b = str.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5; } while (b >= 32); return r & 1 ? ~(r >> 1) : r >> 1; };
     while (i < str.length) { lat += next(); lng += next(); out.push([lng / 1e6, lat / 1e6]); }
     return out;
   }
-  async function vRoute(points, exclude) {
+  async function vRoute(points, exclude, alts) {
     const q = { locations: points.map(p => ({ lat: p.lat, lon: p.lng, type: "break" })), costing: "auto", units: "km",
-      costing_options: { auto: { use_tolls: plan.tolls ? 0 : 0.5 } }, directions_options: { units: "km", narrative: false } };
+      costing_options: { auto: { use_tolls: plan.tolls ? 0 : 0.5, ...(plan.offroad ? {} : { exclude_unpaved: true, use_tracks: 0 }) } },
+      directions_options: { units: "km", directions_type: "maneuvers" } };
+    if (alts) q.alternates = 2;
     if (exclude?.length) q.exclude_polygons = exclude;
     try {
       const r = await fetch(`${VALHALLA}?json=${encodeURIComponent(JSON.stringify(q))}`); if (!r.ok) return null;
-      const j = await r.json(), legs = j.trip?.legs; if (!legs) return null;
-      return { legs: legs.map(l => l.summary.time), geom: legs.flatMap(l => decode6(l.shape)), toll: legs.some(l => l.summary.has_toll) };
+      const j = await r.json(); if (!j.trip?.legs) return null;
+      const one = t => {
+        const geom = [], ok = [];
+        for (const l of t.legs) {
+          const g = decode6(l.shape), o = new Array(g.length).fill(false);
+          // points on an Israeli main road (e.g. the tunnels road under Beit Jala) are not "inside a Palestinian town"
+          for (const m of l.maneuvers || []) if ((m.street_names || []).some(n => SAFE_ROADS.has(n))) for (let i = m.begin_shape_index; i <= m.end_shape_index; i++) o[i] = true;
+          geom.push(...g); ok.push(...o);
+        }
+        return { legs: t.legs.map(l => l.summary.time), geom, ok, toll: t.legs.some(l => l.summary.has_toll) };
+      };
+      const best = one(j.trip);
+      // alternatives (only for a trip with one leg): kept on the main answer, the caller picks one
+      best.alts = (j.alternates || []).map(a => a.trip?.legs ? one(a.trip) : null).filter(Boolean);
+      return best;
     } catch { return null; }
   }
-  const dangerHits = g => PAL.filter(([, la, ln, rk]) => g.some(([x, y], i) => i % 3 === 0 && hav({ lat: y, lng: x }, { lat: la, lng: ln }) < rk));
+  // main roads Israelis use through Judea & Samaria; Huwara is the exception (road 60 runs through the town itself)
+  const SAFE_ROADS = new Set(["1", "5", "50", "443", "60", "90", "55", "57", "505", "446", "465", "458", "35", "356", "317", "367", "375", "398", "437", "4370", "417", "436", "404", "3157", "3555"]);
+  const dangerHits = r => PAL.filter(([nm, la, ln, rk]) => r.geom.some(([x, y], i) => !(r.ok?.[i] && nm !== "חווארה") && hav({ lat: y, lng: x }, { lat: la, lng: ln }) < rk));
   const square = (la, ln, km) => { const d = km / 2 / 111, e = km / 2 / 95; return [[ln - e, la - d], [ln + e, la - d], [ln + e, la + d], [ln - e, la + d], [ln - e, la - d]]; };
   async function safeRoute(points) {
-    let r = await vRoute(points);
-    if (!r || plan.safe === false) return r;
-    let hits = dangerHits(r.geom);
+    const safe = plan.safe !== false;
+    let r = await vRoute(points, null, safe && points.length === 2);
+    if (!r || !safe) return r;
+    let hits = dangerHits(r);
     if (!hits.length) return r;
+    // a slightly longer alternative that stays out of the towns is better than the shortest one
+    for (const a of r.alts || []) { const ah = dangerHits(a); if (ah.length < hits.length) { a.alts = []; r = a; hits = ah; if (!hits.length) return r; } }
     // the public server allows only 10 km of excluded perimeter: block the town centres the route crosses
     const ex = hits.length === 1 ? [square(hits[0][1], hits[0][2], 2.4)] : hits.slice(0, 2).map(hh => square(hh[1], hh[2], 1.2));
     const r2 = await vRoute(points, ex);
-    if (r2) { r2.danger = dangerHits(r2.geom).map(x => x[0]); return r2; }
+    if (r2) { r2.danger = dangerHits(r2).map(x => x[0]); return r2; }
     r.danger = hits.map(x => x[0]); return r;
   }
   // replace the estimated times with the exact routes, then recompute every time backwards from the arrival
@@ -760,6 +784,7 @@
       h("h4", {}, "העדפות דרך"),
       h("label", { style: "display:flex;gap:8px;align-items:center;font-size:14px;margin:4px 0" }, h("input", { type: "checkbox", class: "chk", checked: !!p.tolls, onchange: e => p.tolls = e.target.checked }), "בלי כבישי אגרה (כביש 6, מנהרות הכרמל)"),
       h("label", { style: "display:flex;gap:8px;align-items:center;font-size:14px;margin:4px 0" }, h("input", { type: "checkbox", class: "chk", checked: p.safe !== false, onchange: e => p.safe = e.target.checked }), "לא לעבור בתוך ערים פלסטיניות (שטח A)"),
+      h("label", { style: "display:flex;gap:8px;align-items:center;font-size:14px;margin:4px 0" }, h("input", { type: "checkbox", class: "chk", checked: !!p.offroad, onchange: e => p.offroad = e.target.checked }), "לאפשר נסיעה בדרכי עפר ושטח"),
       h("h4", {}, "מרווח לפקקים"),
       h("select", { onchange: e => p.margin = +e.target.value }, ...[0, 10, 15, 25, 40].map(v => h("option", { value: v, selected: v === p.margin }, v ? `+${v}% לזמני הנסיעה` : "בלי מרווח"))),
       h("button", { class: "primary", type: "button", onclick: () => { savePlan(); view = "result"; render(); run(); } }, "חישוב תוכנית"),
@@ -887,7 +912,7 @@
       h("button", { type: "button", onclick: e => { savePlan(); e.target.textContent = "נשמר"; } }, "שמירה"));
     box.append(share, h("div", { class: "note" },
       `כל אחד פותח את הקישור, בוחר "מי אני", ומקבל את שעת היציאה שלו וקישור לוויז. "תזכורת ביומן" מוסיפה התראה חצי שעה לפני היציאה וערב לפני. `,
-      r.est ? "" : `מסלולים וזמני נסיעה: ${r.refined ? "Valhalla" : "OSRM"} (מפת OpenStreetMap, בלי פקקים בזמן אמת)${plan.tolls ? ", בלי כבישי אגרה" : ""}${plan.safe !== false ? ", בלי מעבר בערים פלסטיניות" : ""}. מרווח ${plan.margin}% לפקקים, ${PICK_MIN} דק׳ לכל איסוף${plan.meet ? ` ו-${MEET_MIN} דק׳ התארגנות במפגש` : ""}.`));
+      r.est ? "" : `מסלולים וזמני נסיעה: ${r.refined ? "Valhalla" : "OSRM"} (מפת OpenStreetMap, בלי פקקים בזמן אמת)${plan.tolls ? ", בלי כבישי אגרה" : ""}${plan.safe !== false ? ", בלי מעבר בערים פלסטיניות" : ""}${plan.offroad ? "" : ", רק בכבישים סלולים"}. מרווח ${plan.margin}% לפקקים, ${PICK_MIN} דק׳ לכל איסוף${plan.meet ? ` ו-${MEET_MIN} דק׳ התארגנות במפגש` : ""}.`));
   }
   const open1 = url => { const a = h("a", { href: url, target: "_blank", rel: "noopener" }); document.body.append(a); a.click(); a.remove(); };
 
