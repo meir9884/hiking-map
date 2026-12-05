@@ -19,8 +19,12 @@
     ["ecmwf_ifs", "ECMWF", "EC", "אירופי", "#0b6bcb"], ["icon_seamless", "ICON", "ICON", "גרמני", "#dc2626"], ["gfs_seamless", "GFS", "GFS", "אמריקאי", "#15803d"],
     ["ukmo_seamless", "UKMO", "UK", "בריטי", "#9333ea"], ["meteofrance_seamless", "ARPEGE", "FR", "צרפתי", "#ea580c"], ["gem_seamless", "GEM", "GEM", "קנדי", "#0e7490"],
     ["jma_seamless", "JMA", "JMA", "יפני", "#be185d"]];
-  const RAIN_COLORS = ["#bfe6fb", "#86cdf3", "#4aa6e8", "#2a78d6", "#2149ad", "#5b2fa8", "#9b2aa6", "#d0258e", "#f03b6b", "#ff8c42"];
-  const SCALES = { short: [0.5, 2, 5, 10, 20, 35, 50, 75, 100, 150], mid: [1, 5, 10, 20, 35, 50, 75, 100, 150, 200], long: [10, 25, 50, 100, 150, 200, 300, 400, 600, 800] };
+  // rain colours = the IMS radar colour bar, so the maps read like the ones on ims.gov.il
+  const RAIN_COLORS = RADAR_SCALE.map(x => x[1]);
+  const SCALES = {
+    short: RADAR_SCALE.map(x => x[0]),                                                  // an hour to 3 days: the IMS values themselves
+    mid: [0.5, 1, 2, 4, 6, 9, 13, 18, 24, 30, 40, 50, 70, 100, 150, 250],               // a week to a month
+    long: [2, 5, 10, 20, 30, 50, 70, 100, 150, 200, 250, 300, 400, 500, 700, 1000] };  // a season or a year
   const CITIES = [["מטולה", 33.28, 35.58], ["קריית שמונה", 33.21, 35.57], ["צפת", 32.96, 35.5], ["מג׳דל שמס", 33.27, 35.77], ["קצרין", 32.99, 35.69], ["נהריה", 33.01, 35.1],
     ["כרמיאל", 32.92, 35.3], ["טבריה", 32.79, 35.53], ["חיפה", 32.8, 34.99], ["נצרת", 32.7, 35.3], ["עפולה", 32.61, 35.29], ["בית שאן", 32.5, 35.5], ["חדרה", 32.44, 34.92],
     ["נתניה", 32.33, 34.86], ["אריאל", 32.1, 35.17], ["תל אביב", 32.08, 34.78], ["מודיעין", 31.9, 35.01], ["ירושלים", 31.78, 35.21], ["יריחו", 31.86, 35.46],
@@ -46,7 +50,9 @@
   .wxp .chips .chip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
   .wxp .lg { display: flex; direction: ltr; margin: 6px 0 2px; border-radius: 6px; overflow: hidden; }
   .wxp .lg span { flex: 1; height: 8px; }
-  .wxp .lgt { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; direction: ltr; }
+  .wxp .lgt { position: relative; height: 13px; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; direction: ltr; }
+  .wxp .lgt span { position: absolute; top: 1px; transform: translateX(-50%); }
+  .wxp .lgt span:first-child { transform: none; }
   .wxp .row2 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; }
   .wxp .row3 { display: grid; grid-template-columns: minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr); gap: 8px; }
   .wxp label.f h4 { margin: 6px 0 4px; }
@@ -137,7 +143,7 @@
   // ---------------- state ----------------
   const S = { tab: "radar", open: false, pt: null, marker: null,
     radar: { mode: "live", frames: [], i: 0, play: null, refresh: null, date: "", time: "", span: 3, token: 0 },
-    hist: { period: "7d", from: "", to: "", vals: null, info: "" },
+    hist: { period: "24h", src: "radar", from: "", to: "", vals: null, info: "" },
     fc: { model: "ecmwf_ifs", mode: "day", day: 0, step: 0, data: null, compare: false, play: null } };
 
   // ======================================================================================
@@ -248,7 +254,7 @@
           ...[["אתמול", 1], ["לפני 3 ימים", 3], ["לפני שבוע", 7], ["לפני חודש", 30], ["לפני שנה", 365]].map(([t, n]) => h("button", { class: "chip", type: "button", onclick: () => {
             R.date = addDays(ilDate(Date.now()), -n); if (R.span < 12) R.span = 12; render(); go(); } }, t))));
     }
-    body.append(legend(RADAR_SCALE.map(x => x[1]), RADAR_SCALE.filter((x, i) => i % 3 === 0).map(x => x[0]), "עוצמת גשם (מ״מ לשעה)"));
+    body.append(legend(RADAR_SCALE.map(x => x[1]), RADAR_SCALE.map(x => x[0]), "עוצמת גשם (מ״מ לשעה)"));
     body.append(h("div", { class: "src" }, "מכ״ם הגשם של ",
       h("a", { href: "https://ims.gov.il/he/RadarSatellite", target: "_blank", rel: "noopener" }, "השירות המטאורולוגי ↗"),
       ". תמונה כל 5 דקות, ארכיון של יותר משנה אחורה. המכ״ם רואה לפעמים ״גשם״ שאינו גשם (הפרעות קרקע, בעיקר ליד ההרים) ומפספס גשם רחוק."));
@@ -280,6 +286,7 @@
   const colorOf = (v, scale) => { if (v == null || v < scale[0]) return null; let k = 0; while (k < scale.length - 1 && v >= scale[k + 1]) k++; return RAIN_COLORS[k]; };
   const hex = c => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
   const RGB = RAIN_COLORS.map(hex);
+  const textOn = c => { const [r, g, b] = hex(c); return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? "#111827" : "#fff"; };
   // draw the field into a canvas in Web Mercator (rows), clipped to the outline
   function paint(g, vals, scale, W, opt = {}) {
     const w0 = g.lon0 - g.step / 2, e0 = g.lon0 + (g.nx - 0.5) * g.step, s0 = g.lat0 - g.step / 2, n0 = g.lat0 + (g.ny - 0.5) * g.step;
@@ -308,27 +315,55 @@
     cv.bounds = [[w0, n0], [e0, n0], [e0, s0], [w0, s0]];
     return cv;
   }
-  function showField(g, vals, scale) {
-    const cv = paint(g, vals, scale, 240);
+  // a field is either the model grid {kind:"g", g, vals} or the radar raster {kind:"r", w, h, corners, vals}
+  function rasterXY(F, lat, lon) {
+    const [[w0, n0], [e0], , [, s0]] = [F.corners[0], F.corners[1], F.corners[2], F.corners[3]];
+    return [(lon - w0) / (e0 - w0) * F.w, (mercY(n0) - mercY(lat)) / (mercY(n0) - mercY(s0)) * F.h];
+  }
+  function fSample(F, vals, lat, lon) {
+    if (F.kind === "g") return sample(F.g, vals, lat, lon);
+    const [x, y] = rasterXY(F, lat, lon).map(Math.floor);
+    if (x < 1 || y < 1 || x >= F.w - 1 || y >= F.h - 1) return null;
+    let s = 0;   // 3×3 pixels, about 2 km
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) s += vals[(y + j) * F.w + x + i];
+    return s / 9;
+  }
+  function rasterCanvas(F, vals, scale) {
+    const cv = document.createElement("canvas"); cv.width = F.w; cv.height = F.h;
+    const cx = cv.getContext("2d"), img = cx.createImageData(F.w, F.h), D = img.data;
+    for (let i = 0; i < vals.length; i++) {
+      const v = vals[i]; if (!(v >= scale[0])) continue;
+      let k = 0; while (k < scale.length - 1 && v >= scale[k + 1]) k++;
+      const o = i * 4, [R, G, B] = RGB[k]; D[o] = R; D[o + 1] = G; D[o + 2] = B; D[o + 3] = 235;
+    }
+    cx.putImageData(img, 0, 0);
+    cv.bounds = F.corners;
+    return cv;
+  }
+  function showField(F, vals, scale) {
+    const cv = F.kind === "g" ? paint(F.g, vals, scale, 240) : rasterCanvas(F, vals, scale);
     const url = cv.toDataURL("image/png");
     const src = map.getSource("wx-grid");
     if (src) src.updateImage({ url, coordinates: cv.bounds });
     else {
       map.addSource("wx-grid", { type: "image", url, coordinates: cv.bounds });
-      map.addLayer({ id: "wx-grid", type: "raster", source: "wx-grid", paint: { "raster-opacity": 0.72, "raster-fade-duration": 0, "raster-resampling": "linear" } }, firstSym());
+      map.addLayer({ id: "wx-grid", type: "raster", source: "wx-grid", paint: { "raster-opacity": 0.75, "raster-fade-duration": 0, "raster-resampling": F.kind === "g" ? "linear" : "nearest" } }, firstSym());
     }
-    S.field = { g, vals, scale };
+    S.field = { F, vals, scale };
   }
+  const gridField = g => ({ kind: "g", g });
   function hideField() { if (map.getLayer("wx-grid")) map.removeLayer("wx-grid"); if (map.getSource("wx-grid")) map.removeSource("wx-grid"); S.field = null; }
-  map.on("style.load", () => { if (S.field && S.open) { const { g, vals, scale } = S.field; S.field = null; setTimeout(() => showField(g, vals, scale), 0); } });
+  map.on("style.load", () => { if (S.field && S.open) { const { F, vals, scale } = S.field; S.field = null; setTimeout(() => showField(F, vals, scale), 0); } });
 
-  function legend(colors, labels, title, scale) {
+  // colour bar with its numbers under the edges between colours, like the IMS legend
+  function legend(colors, scale, title) {
     const wrap = h("div", { style: "margin-top:8px" }, h("h4", { style: "margin:0" }, title));
     wrap.append(h("div", { class: "lg" }, ...colors.map(c => h("span", { style: `background:${c}` }))));
-    wrap.append(h("div", { class: "lgt" }, ...labels.map(v => h("span", {}, String(v)))));
+    const every = colors.length > 10 ? 3 : 2;
+    wrap.append(h("div", { class: "lgt" }, ...scale.map((v, i) => i % every === 0 || i === scale.length - 1 ? h("span", { style: `left:${i / colors.length * 100}%` }, String(v)) : null)));
     return wrap;
   }
-  const rainLegend = (scale, title = "גשם (מ״מ)") => legend(RAIN_COLORS, scale.filter((v, i) => i % 2 === 0 || scale.length < 8), title);
+  const rainLegend = (scale, title = "גשם (מ״מ)") => legend(RAIN_COLORS, scale, title);
 
   // ======================================================================================
   // Rain that fell: daily files (data/rain/YYYY-MM.json) + the last 3 days hour by hour, live from Open-Meteo
@@ -345,7 +380,6 @@
     }
     return recentP;
   }
-  const PERIODS = [["24h", "24 שעות"], ["3d", "3 ימים"], ["7d", "שבוע"], ["30d", "חודש"], ["season", "מתחילת העונה"], ["365d", "שנה"], ["custom", "תאריכים…"]];
   const seasonStart = () => { const p = ilParts(Date.now()); return `${p.m >= 10 ? p.y : p.y - 1}-10-01`; };   // the Israeli rain season starts in October
   // daily totals for [from..to] (dates, Israel). today's part comes from the hourly data
   async function dailyRange(g, from, to) {
@@ -370,37 +404,135 @@
     }
     return { days: out, missing };
   }
-  async function histCompute() {
-    const H = S.hist, g = await loadGrid(), now = Date.now(), today = ilDate(now);
-    let vals, info = "", scale = SCALES.mid, daily = null;
-    if (H.period === "24h" || H.period === "3d") {
+  function periodRange(H) {
+    const today = ilDate(Date.now());
+    let from, to = today;
+    if (H.period === "7d") from = addDays(today, -6);
+    else if (H.period === "30d") from = addDays(today, -29);
+    else if (H.period === "365d") from = addDays(today, -364);
+    else if (H.period === "season") from = seasonStart();
+    else { from = H.from || addDays(today, -6); to = H.to && H.to <= today ? H.to : today; if (from > to) [from, to] = [to, from]; }
+    return [from, to];
+  }
+  const scaleFor = nd => nd <= 3 ? SCALES.short : nd <= 45 ? SCALES.mid : SCALES.long;
+  const sumArrays = (rows, n) => { const t = new Float32Array(n); for (const r of rows) if (r.v) for (let i = 0; i < n; i++) t[i] += r.v[i]; return t; };
+
+  // ---------- the model ----------
+  async function modelCompute(H) {
+    const g = await loadGrid(), now = Date.now(), today = ilDate(now), F = gridField(g);
+    if (H.period === "1h" || H.period === "3h" || H.period === "24h" || H.period === "3d") {
       const rec = await loadRecent(g);
       if (!rec) throw new Error("offline");
-      const t0 = now - (H.period === "24h" ? 24 : 72) * 3600e3;
+      const hrs = { "1h": 1, "3h": 3, "24h": 24, "3d": 72 }[H.period], t0 = now - hrs * 3600e3;
       const ks = rec.t.map((t, k) => t > t0 && t <= now ? k : -1).filter(k => k >= 0);
-      vals = rec.v.map(a => ks.reduce((s, k) => s + (a[k] || 0), 0));
-      scale = SCALES.short;
-      daily = await dailyRange(g, addDays(today, H.period === "24h" ? -1 : -3), today);
-      info = `${fullLbl(t0).split(" · ")[0]} ${timeLbl(t0)} עד עכשיו`;
-    } else {
-      let from, to = today;
-      if (H.period === "7d") from = addDays(today, -6);
-      else if (H.period === "30d") from = addDays(today, -29);
-      else if (H.period === "365d") from = addDays(today, -364);
-      else if (H.period === "season") from = seasonStart();
-      else { from = H.from || addDays(today, -6); to = H.to && H.to <= today ? H.to : today; if (from > to) [from, to] = [to, from]; }
-      const r = await dailyRange(g, from, to);
-      daily = r;
-      vals = g.pts.map((p, n) => r.days.reduce((s, x) => s + (x.v ? x.v[n] : 0), 0));
-      const nd = r.days.length;
-      scale = nd <= 3 ? SCALES.short : nd <= 45 ? SCALES.mid : SCALES.long;
-      info = `${dayLbl(from)} עד ${to === today ? "היום" : dayLbl(to)} · ${nd} ימים` + (r.missing ? ` · חסרים נתונים ל-${r.missing} ימים` : "");
+      const rows = hrs <= 24 ? ks.map(k => ({ d: rec.t[k], hour: true, v: rec.v.map(a => a[k] || 0) })) : (await dailyRange(g, addDays(today, -3), today)).days;
+      return { F, vals: rec.v.map(a => ks.reduce((s, k) => s + (a[k] || 0), 0)), rows, scale: SCALES.short, info: `${fullLbl(t0).split(" · ")[0]} ${timeLbl(t0)} עד עכשיו` };
     }
-    Object.assign(H, { vals, info, scale, daily, g });
+    const [from, to] = periodRange(H), r = await dailyRange(g, from, to), nd = r.days.length;
+    return { F, vals: g.pts.map((p, n) => r.days.reduce((s, x) => s + (x.v ? x.v[n] : 0), 0)), rows: r.days, scale: scaleFor(nd),
+      info: `${dayLbl(from)} עד ${to === today ? "היום" : dayLbl(to)} · ${nd} ימים` + (r.missing ? ` · חסרים נתונים ל-${r.missing} ימים` : "") };
+  }
+
+  // ---------- the radar: our own sums of the IMS images (tools/radar.py, branch radar-data) ----------
+  const RD = "https://raw.githubusercontent.com/meir9884/hiking-map/radar-data/";
+  let rdIdxP = null, rdIdxAt = 0;
+  const rdIndex = () => {
+    if (!rdIdxP || Date.now() - rdIdxAt > 5 * 60e3) { rdIdxAt = Date.now(); rdIdxP = getJSON(RD + "index.json?t=" + Math.floor(Date.now() / 300e3)).catch(e => { rdIdxP = null; throw e; }); }
+    return rdIdxP;
+  };
+  const rdFiles = new Map();
+  // 16-bit grayscale PNG -> numbers (decoded here, so nothing can recolour the values)
+  function rdFile(path, unit, stamp) {
+    const key = path + "|" + (stamp || "");
+    if (!rdFiles.has(key)) {
+      rdFiles.set(key, (async () => {
+        const buf = new Uint8Array(await (await fetch(RD + path + (stamp ? "?t=" + stamp : ""))).arrayBuffer());
+        const dv = new DataView(buf.buffer); let p = 8, w = 0, h = 0; const parts = [];
+        while (p < buf.length) { const ln = dv.getUint32(p), typ = String.fromCharCode(...buf.subarray(p + 4, p + 8)); if (typ === "IHDR") { w = dv.getUint32(p + 8); h = dv.getUint32(p + 12); } if (typ === "IDAT") parts.push(buf.subarray(p + 8, p + 8 + ln)); p += 12 + ln; }
+        const raw = new Uint8Array(await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
+        const out = new Float32Array(w * h), st = 1 + w * 2; let prev = new Uint8Array(w * 2);
+        for (let r = 0; r < h; r++) {
+          const f = raw[r * st], line = raw.slice(r * st + 1, (r + 1) * st);
+          for (let i = 0; i < line.length; i++) {
+            const a = i >= 2 ? line[i - 2] : 0, b = prev[i], c = i >= 2 ? prev[i - 2] : 0;
+            if (f === 1) line[i] += a; else if (f === 2) line[i] += b; else if (f === 3) line[i] += (a + b) >> 1;
+            else if (f === 4) { const q = a + b - c, pa = Math.abs(q - a), pb = Math.abs(q - b), pc = Math.abs(q - c); line[i] += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
+          }
+          for (let i = 0; i < w; i++) out[r * w + i] = ((line[2 * i] << 8) | line[2 * i + 1]) * unit;
+          prev = line;
+        }
+        return out;
+      })().catch(e => { rdFiles.delete(key); throw e; }));
+      if (rdFiles.size > 120) rdFiles.delete(rdFiles.keys().next().value);
+    }
+    return rdFiles.get(key);
+  }
+  const hourT = name => ilTime(`${name.slice(0, 4)}-${name.slice(4, 6)}-${name.slice(6, 8)}`, `${name.slice(8, 10)}:00`);
+  async function radarCompute(H) {
+    const ix = await rdIndex(), n = ix.w * ix.h, F = { kind: "r", w: ix.w, h: ix.h, corners: ix.corners }, today = ilDate(Date.now());
+    const partial = new Set(ix.partial || []), stamp = ix.updated;
+    const hourFile = name => rdFile(`h/${name}.png`, ix.units.h, partial.has(name) ? stamp : "");
+    if (["1h", "3h", "24h"].includes(H.period)) {
+      const want = { "1h": 1, "3h": 3, "24h": 24 }[H.period];
+      const done = ix.hours.filter(x => !partial.has(x)), names = [...done.slice(-want), ...ix.hours.filter(x => partial.has(x) && x > (done[done.length - 1] || ""))];
+      if (!names.length) throw new Error("no radar hours");
+      const rows = await Promise.all(names.map(async nm => ({ d: hourT(nm), hour: true, part: partial.has(nm), v: await hourFile(nm) })));
+      const t0 = hourT(names[0]), last = names[names.length - 1];
+      const end = partial.has(last) ? Math.min(Date.now(), hourT(last) + 3600e3) : hourT(last) + 3600e3;
+      return { F, vals: sumArrays(rows, n), rows, scale: SCALES.short, info: `${fullLbl(t0).split(" · ")[0]} ${timeLbl(t0)} עד ${timeLbl(end)}` + (Date.now() - end > 40 * 60e3 ? ` (העדכון האחרון לפני ${Math.round((Date.now() - end) / 60e3)} דק׳)` : "") };
+    }
+    let from, to;
+    if (H.period === "3d") { from = addDays(today, -2); to = today; } else [from, to] = periodRange(H);
+    const days = new Set(ix.days), hoursBy = new Map();
+    for (const nm of ix.hours) { const d = `${nm.slice(0, 4)}-${nm.slice(4, 6)}-${nm.slice(6, 8)}`; if (!hoursBy.has(d)) hoursBy.set(d, []); hoursBy.get(d).push(nm); }
+    const list = []; for (let d = from; d <= to; d = addDays(d, 1)) list.push(d);
+    // whole months that are complete come from the month file
+    const dim = m => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).getUTCDate();
+    const fullMonth = new Set(Object.entries(ix.months || {}).filter(([m, c]) => c === dim(m) && `${m}-01` >= from && `${m}-${dim(m)}` <= to).map(([m]) => m));
+    const long = list.length > 62;
+    const rows = []; let missing = 0;
+    await Promise.all([...fullMonth].map(m => rdFile(`m/${m}.png`, ix.units.m)));
+    for (const m of fullMonth) rows.push({ d: m, month: true, v: await rdFile(`m/${m}.png`, ix.units.m) });
+    const dayRows = await Promise.all(list.filter(d => !fullMonth.has(d.slice(0, 7))).map(async d => {
+      if (days.has(d)) return { d, v: await rdFile(`d/${d}.png`, ix.units.d) };
+      const hs = hoursBy.get(d);
+      if (hs?.length) { const hv = await Promise.all(hs.map(hourFile)); return { d, v: sumArrays(hv.map(v => ({ v })), n), part: d === today || hs.length < 24 }; }
+      return { d, v: null };
+    }));
+    for (const r of dayRows) { if (!r.v) missing++; rows.push(r); }
+    rows.sort((a, b) => a.d < b.d ? -1 : 1);
+    const vals = sumArrays(rows, n);
+    const first = ix.days[0];
+    return { F, vals, rows: long ? byMonthArr(rows, n) : rows.filter(r => !r.month), scale: scaleFor(list.length),
+      info: `${dayLbl(from)} עד ${to === today ? "היום" : dayLbl(to)} · ${list.length} ימים` + (missing ? ` · אין עדיין נתוני מכ״ם ל-${missing} ימים${first && first > from ? ` (הארכיון מתחיל ב-${dayLbl(first)} ונבנה אחורה)` : ""}` : "") };
+  }
+  const byMonthArr = (rows, n) => { const m = new Map(); for (const r of rows) { const k = r.d.slice(0, 7); if (!m.has(k)) m.set(k, []); m.get(k).push(r); } return [...m].map(([k, rs]) => ({ d: k, month: true, v: rs.every(r => !r.v) ? null : sumArrays(rs, n) })); };
+
+  const SOURCES = [["radar", "לפי המכ״ם"], ["model", "לפי מודל"]];
+  const PERIODS = [["1h", "שעה"], ["3h", "3 שעות"], ["24h", "24 שעות"], ["3d", "3 ימים"], ["7d", "שבוע"], ["30d", "חודש"], ["season", "מתחילת העונה"], ["365d", "שנה"], ["custom", "תאריכים…"]];
+  async function histCompute() {
+    const H = S.hist;
+    const r = H.src === "model" ? await modelCompute(H) : await radarCompute(H);
+    Object.assign(H, r);
     return H;
   }
+  const landMask = new Map();
+  async function inlandIdx(F) {   // which values are inside Israel (for the averages)
+    const g = await loadGrid();
+    if (F.kind === "g") return g.pts.map((p, n) => insideOutline(g, p[1], p[0]) ? n : -1).filter(n => n >= 0);
+    const key = F.w + "x" + F.h;
+    if (!landMask.has(key)) {
+      const out = [], [[w0, n0], [e0], , [, s0]] = F.corners, yN = mercY(n0), yS = mercY(s0);
+      for (let y = 0; y < F.h; y += 2) { const lat = latOf(yN - (y + 0.5) / F.h * (yN - yS)); for (let x = 0; x < F.w; x += 2) if (insideOutline(g, w0 + (x + 0.5) / F.w * (e0 - w0), lat)) out.push(y * F.w + x); }
+      landMask.set(key, out);
+    }
+    return landMask.get(key);
+  }
+  const pxLatLon = (F, i) => { const [[w0, n0], [e0], , [, s0]] = F.corners, x = i % F.w, y = Math.floor(i / F.w); return [latOf(mercY(n0) - (y + 0.5) / F.h * (mercY(n0) - mercY(s0))), w0 + (x + 0.5) / F.w * (e0 - w0)]; };
+
   async function renderHist(body) {
-    const H = S.hist;
+    const H = S.hist; H.src ||= "radar";
+    body.append(h("div", { class: "seg", style: "margin:0 0 6px" }, ...SOURCES.map(([v, t]) => h("button", { type: "button", "aria-pressed": String(H.src === v), onclick: () => { H.src = v; render(); } }, t))));
     body.append(h("div", { class: "chips" }, ...PERIODS.map(([v, t]) => h("button", { class: "chip", type: "button", "aria-pressed": String(H.period === v), onclick: () => { H.period = v; render(); } }, t))));
     if (H.period === "custom") {
       const today = ilDate(Date.now());
@@ -409,17 +541,23 @@
         h("label", { class: "f" }, h("h4", {}, "מתאריך"), h("input", { type: "date", value: H.from, max: today, min: "2025-11-25", onchange: e => { H.from = e.target.value; render(); } })),
         h("label", { class: "f" }, h("h4", {}, "עד תאריך"), h("input", { type: "date", value: H.to, max: today, min: "2025-11-25", onchange: e => { H.to = e.target.value; render(); } }))));
     }
-    const box = h("div", {}, h("div", { class: "empty" }, SPIN(), " מחשב כמה גשם ירד…"));
+    const box = h("div", {}, h("div", { class: "empty" }, SPIN(), H.src === "radar" ? " מחבר את תמונות המכ״ם…" : " מחשב כמה גשם ירד…"));
     body.append(box);
     const tok = S.tok = (S.tok || 0) + 1;
-    try { await histCompute(); } catch (e) { if (tok !== S.tok) return; box.replaceChildren(h("div", { class: "warn" }, "לא הצלחתי להביא נתוני גשם. בדקו את החיבור ונסו שוב.")); return; }
+    try { await histCompute(); } catch (e) {
+      console.warn(e); if (tok !== S.tok) return;
+      box.replaceChildren(h("div", { class: "warn" }, H.src === "radar" ? "נתוני המכ״ם המחוברים עוד לא זמינים (או שאין חיבור). אפשר לעבור ל״לפי מודל״." : "לא הצלחתי להביא נתוני גשם. בדקו את החיבור ונסו שוב."));
+      return;
+    }
     if (tok !== S.tok || S.tab !== "hist") return;
-    showField(H.g, H.vals, H.scale);
-    const g = H.g, inland = g.pts.map((p, n) => [n, p]).filter(([n, p]) => insideOutline(g, p[1], p[0]));
-    const vIn = inland.map(([n]) => H.vals[n]);
-    const avg = vIn.reduce((s, v) => s + v, 0) / (vIn.length || 1), mx = Math.max(...vIn);
-    const mxP = inland[vIn.indexOf(mx)]?.[1];
-    const cities = CITIES.map(([n, la, lo]) => [n, la, lo, sample(g, H.vals, la, lo) ?? 0]).sort((a, b) => b[3] - a[3]);
+    showField(H.F, H.vals, H.scale);
+    const land = await inlandIdx(H.F);
+    let sum = 0, mx = -1, mxI = -1;
+    for (const i of land) { const v = H.vals[i]; sum += v; if (v > mx) { mx = v; mxI = i; } }
+    const avg = sum / (land.length || 1);
+    const mxP = mxI < 0 ? null : H.F.kind === "g" ? H.F.g.pts[mxI] : pxLatLon(H.F, mxI);
+    if (H.F.kind === "r" && mxP) mx = fSample(H.F, H.vals, mxP[0], mxP[1]) ?? mx;   // a 2 km average, not one pixel
+    const cities = CITIES.map(([n, la, lo]) => [n, la, lo, fSample(H.F, H.vals, la, lo) ?? 0]).sort((a, b) => b[3] - a[3]);
     const cmax = Math.max(1, cities[0][3]);
     box.replaceChildren(
       h("div", { class: "empty", style: "padding:2px 0 0;font-size:12px" }, H.info),
@@ -431,51 +569,62 @@
       h("h4", {}, "ביישובים"),
       h("ul", { class: "cities" }, ...cities.map(([n, la, lo, v]) => h("li", {}, h("button", { type: "button", onclick: () => pick({ lat: la, lng: lo }, true) },
         h("span", {}, n), h("span", { class: "bar", style: `width:${Math.max(1, v / cmax * 100)}%;background:${colorOf(v, H.scale) || "#d1d5db"}` }), h("span", { class: "v" }, mm(v)))))),
-      h("div", { class: "src" }, "הכמויות הן הערכה מניתוח מודלים של מזג האוויר (",
-        h("a", { href: "https://open-meteo.com", target: "_blank", rel: "noopener" }, "Open-Meteo"),
-        ", כל 10 ק״מ), לא מדידה של תחנות. בגשם מקומי (סופות רעמים) הטעות יכולה להיות גדולה. לתמונה האמיתית מהשמיים: לשונית ״מכ״ם״, עם תאריך ושעה."));
+      H.src === "radar"
+        ? h("div", { class: "src" }, "מחובר מתמונות ", h("a", { href: "https://ims.gov.il/he/RadarSatellite", target: "_blank", rel: "noopener" }, "מכ״ם השירות המטאורולוגי"),
+            ": כל 5 דקות, בערך 600 מטר לנקודה, בצבעים של השירות. המכ״ם מעריך עוצמה ולא מודד גשם בקרקע: רחוק מהמכ״ם ומאחורי הרים הוא מפספס, וליד המכ״ם ובגשם חזק הוא יכול להגזים. נקודות בודדות של רעש מסוננות.")
+        : h("div", { class: "src" }, "הערכה מניתוח מודלים של מזג האוויר (", h("a", { href: "https://open-meteo.com", target: "_blank", rel: "noopener" }, "Open-Meteo"),
+            ", כל 10 ק״מ), לא מדידה. בגשם מקומי הטעות יכולה להיות גדולה."));
     if (S.pt) histPoint();
   }
   const insideOutline = (g, x, y) => { let c = false; const P = g.outline; for (let k = 0; k < P.length - 1; k++) { const [x1, y1] = P[k], [x2, y2] = P[k + 1]; if ((y1 > y) !== (y2 > y) && x < (x2 - x1) * (y - y1) / (y2 - y1) + x1) c = !c; } return c; };
   const nearCity = (la, lo) => CITIES.reduce((b, c) => { const d = Math.hypot((c[2] - lo) * 0.85, c[1] - la); return d < b[1] ? [c[0], d] : b; }, ["", 9])[0];
 
-  function histPoint() {
+  async function histPoint() {
     const H = S.hist, box = $("wx-pt"); if (!box || !H.vals || !S.pt) return;
-    const { lat, lng } = S.pt, g = H.g;
-    const v = sample(g, H.vals, lat, lng);
-    if (v == null) { box.className = "warn"; box.replaceChildren("הנקודה מחוץ לאזור שיש לו נתוני גשם (ישראל, יהודה ושומרון ורמת הגולן)."); return; }
-    const days = (H.daily?.days || []).map(x => ({ d: x.d, v: x.v ? sample(g, x.v, lat, lng) ?? 0 : null, part: x.part }));
-    const wet = days.filter(x => x.v != null && x.v >= 1);
-    const top = days.filter(x => x.v != null).sort((a, b) => b.v - a.v)[0];
-    const lastWet = [...days].reverse().find(x => x.v != null && x.v >= 1);
-    box.className = "pt";
+    const { lat, lng } = S.pt, F = H.F;
+    const v = fSample(F, H.vals, lat, lng);
+    if (v == null) { box.className = "warn"; box.replaceChildren("הנקודה מחוץ לאזור שיש לו נתוני גשם."); return; }
+    const rows = (H.rows || []).map(x => ({ d: x.d, hour: x.hour, month: x.month, part: x.part, v: x.v ? fSample(F, x.v, lat, lng) ?? 0 : null }));
+    const daysOnly = rows.filter(x => !x.hour && !x.month);
+    const wet = daysOnly.filter(x => x.v != null && x.v >= 1);
+    const top = daysOnly.filter(x => x.v != null).sort((a, b) => b.v - a.v)[0];
+    const lastWet = [...daysOnly].reverse().find(x => x.v != null && x.v >= 1);
     const parts = [];
-    if (days.length > 1) parts.push(`${wet.length} ימי גשם (מעל 1 מ״מ)`);
-    if (top && top.v >= 1 && days.length > 1) parts.push(`הכי גשום: ${dayLbl(top.d)}, ${mm(top.v)} מ״מ`);
-    if (lastWet && days.length > 1) parts.push(`גשם אחרון: ${lastWet.d === ilDate(Date.now()) ? "היום" : dayLbl(lastWet.d)}`);
+    if (daysOnly.length > 1) parts.push(`${wet.length} ימי גשם (מעל 1 מ״מ)`);
+    if (top && top.v >= 1 && daysOnly.length > 1) parts.push(`הכי גשום: ${dayLbl(top.d)}, ${mm(top.v)} מ״מ`);
+    if (lastWet && daysOnly.length > 1) parts.push(`גשם אחרון: ${lastWet.d === ilDate(Date.now()) ? "היום" : dayLbl(lastWet.d)}`);
+    const other = h("div", { class: "sub", style: "opacity:.75" });
+    box.className = "pt";
     box.replaceChildren(
       h("button", { class: "x", type: "button", onclick: () => { clearPoint(); render(); } }, "✕"),
       h("div", { style: "font-size:12px;opacity:.8" }, `${nearCity(lat, lng) ? "ליד " + nearCity(lat, lng) + " · " : ""}${lat.toFixed(3)}, ${lng.toFixed(3)}`),
-      h("div", { class: "big" }, mm(v), h("span", { style: "font-size:15px;font-weight:500" }, " מ״מ")),
+      h("div", { class: "big" }, mm(v), h("span", { style: "font-size:15px;font-weight:500" }, ` מ״מ ${H.src === "radar" ? "לפי המכ״ם" : "לפי המודל"}`)),
       h("div", { class: "sub" }, parts.join(" · ") || (v < 0.5 ? "כמעט לא ירד כאן גשם בתקופה הזו." : "")),
-      days.length > 1 ? barChart(days.length > 62 ? byMonth(days) : days, H.scale) : null);
+      other,
+      rows.length > 1 ? barChart(rows, H.scale) : null);
+    // the other source, for comparison
+    try {
+      const o = H.src === "radar" ? await modelCompute(H) : await radarCompute(H);
+      const ov = fSample(o.F, o.vals, lat, lng);
+      if (ov != null && S.pt?.lat === lat) other.textContent = `${H.src === "radar" ? "לפי המודל" : "לפי המכ״ם"}: ${mm(ov)} מ״מ. ` + (Math.max(v, ov) >= 3 && Math.max(v, ov) / (Math.min(v, ov) + 0.5) > 2 ? "פער גדול: כנראה גשם מקומי, או שהמכ״ם לא רואה טוב את האזור." : "");
+    } catch { }
   }
-  const byMonth = days => { const m = new Map(); for (const x of days) { const k = x.d.slice(0, 7); m.set(k, (m.get(k) || 0) + (x.v || 0)); } return [...m].map(([k, v]) => ({ d: k, v, month: true })); };
   function barChart(rows, scale) {
     const W = 300, Ht = 70, n = rows.length, bw = W / n, mx = Math.max(1, ...rows.map(r => r.v || 0));
     const s = svgEl("svg", { class: "ch", viewBox: `0 0 ${W} ${Ht + 14}`, style: "margin-top:10px" });
     rows.forEach((r, k) => {
       const v = r.v || 0, hh = v / mx * Ht;
       if (r.v == null) s.append(svgEl("rect", { x: W - (k + 1) * bw + bw * 0.15, y: Ht - 2, width: bw * 0.7, height: 2, fill: "rgba(255,255,255,.25)" }));
-      else s.append(svgEl("rect", { x: W - (k + 1) * bw + bw * 0.15, y: Ht - hh, width: Math.max(1, bw * 0.7), height: Math.max(v > 0.05 ? 1 : 0, hh), rx: 1.5, fill: colorOf(v, scale.map(x => x * (r.month ? 1 : 0.2))) || "#4aa6e8", opacity: r.part ? 0.6 : 1 }));
-      const lblEvery = n <= 8 ? 1 : n <= 31 ? 7 : n <= 92 ? 14 : 1;
+      else s.append(svgEl("rect", { x: W - (k + 1) * bw + bw * 0.15, y: Ht - hh, width: Math.max(1, bw * 0.7), height: Math.max(v > 0.05 ? 1 : 0, hh), rx: 1.5, fill: colorOf(v, SCALES[r.month ? "long" : r.hour ? "short" : "mid"]) || "#4aa6e8", opacity: r.part ? 0.6 : 1 }));
+      const lblEvery = n <= 8 ? 1 : n <= 31 ? (r.hour ? 6 : 7) : n <= 92 ? 14 : 1;
       if (k % lblEvery === 0 || k === n - 1) {
-        const [y, m, d] = r.d.split("-").map(Number);
-        const t = svgEl("text", { x: W - (k + 0.5) * bw, y: Ht + 11, "text-anchor": "middle", fill: "rgba(255,255,255,.7)" });
-        t.textContent = r.month ? `${m}/${String(y).slice(2)}` : n <= 8 ? dayLbl(r.d) : `${d}.${m}`; s.append(t);
+        const t = svgEl("text", { x: W - (k + 0.5) * bw, y: Ht + 11, "text-anchor": "middle" });
+        if (r.hour) t.textContent = timeLbl(r.d);
+        else { const [y, m, d] = r.d.split("-").map(Number); t.textContent = r.month ? `${m}/${String(y).slice(2)}` : n <= 8 ? dayLbl(r.d) : `${d}.${m}`; }
+        s.append(t);
       }
     });
-    const t = svgEl("text", { x: 2, y: 8, "text-anchor": "start", fill: "rgba(255,255,255,.7)" }); t.textContent = `${mm(mx)} מ״מ`; s.append(t);
+    const t = svgEl("text", { x: 2, y: 8, "text-anchor": "start" }); t.textContent = `${mm(mx)} מ״מ`; s.append(t);
     s.querySelectorAll("text").forEach(x => x.style.fill = "rgba(255,255,255,.7)");
     return s;
   }
@@ -565,7 +714,7 @@
     const vals = fcField(C.F, C.model, win);
     const long = C.mode === "day" && win.d === "all";
     const scale = C.mode === "3h" ? SCALES.short : long ? SCALES.mid : SCALES.short;
-    showField(C.g, vals, scale);
+    showField(gridField(C.g), vals, scale);
     const leg = $("wx-fleg");
     if (leg) leg.replaceChildren(rainLegend(scale, `${modelName(C.model)} · ${C.mode === "day" ? win.lbl : "3 שעות"} (מ״מ)`));
     const tm = $("wx-ftm");
@@ -645,7 +794,7 @@
       if (ensMed && hi[1] >= 1) lines.push(h("div", { style: "margin-top:4px" }, `51 התרחישים של ECMWF: בדרך כלל ${mm(ensMed.p10)}–${mm(ensMed.p90)} מ״מ השבוע, באמצע ${mm(ensMed.p50)} מ״מ.`));
     }
     // the table: days × models
-    const cell = v => { const c = colorOf(v, SCALES.short); return h("td", { style: c ? `background:${c};color:${v >= 10 ? "#fff" : "#0b2540"}` : "color:#9ca3af" }, v == null ? "—" : v < 0.1 ? "0" : mm(v)); };
+    const cell = v => { const c = colorOf(v, SCALES.short); return h("td", { style: c ? `background:${c};color:${textOn(c)}` : "color:#9ca3af" }, v == null ? "—" : v < 0.1 ? "0" : mm(v)); };
     const table = h("table", { class: "mt" },
       h("tr", {}, h("th", {}, ""), ...MODELS.map(m => h("th", { style: `color:${m[4]}` }, m[2]))),
       ...days.map((w, k) => h("tr", {}, h("td", {}, w.lbl), ...tab.map(r => cell(r[k])))),
