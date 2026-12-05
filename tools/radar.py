@@ -237,7 +237,8 @@ def update(out):
     save_index(out, j)
 
 
-def backfill(out, n):
+def backfill(out, n, budget=1e9):
+    t_start = time.time()
     j = load_index(out); save_index(out, j)
     have = set(j.get("days", [])); missing = j.get("missing", [])
     today = now_il().date()
@@ -247,6 +248,7 @@ def backfill(out, n):
         d -= dt.timedelta(days=1)
     months = set()
     for day in todo:
+        if time.time() - t_start > budget: print("time budget used, stopping"); break
         t0 = time.time()
         st = [s for H in range(24) for s in stamps_of_hour(day, H)]
         acc, cnt = accumulate(st)
@@ -265,4 +267,4 @@ if __name__ == "__main__":
     out, cmd = sys.argv[1], sys.argv[2]
     os.makedirs(os.path.join(out, "h"), exist_ok=True); os.makedirs(os.path.join(out, "d"), exist_ok=True)
     if cmd == "update": update(out)
-    elif cmd == "backfill": backfill(out, int(sys.argv[3]))
+    elif cmd == "backfill": backfill(out, int(sys.argv[3]), float(sys.argv[4]) if len(sys.argv) > 4 else 1e9)

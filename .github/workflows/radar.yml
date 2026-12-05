@@ -16,7 +16,7 @@ concurrency: radar
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
       - name: Get the current radar data
@@ -30,9 +30,19 @@ jobs:
           ls rd | head
       - name: New hours and finished days
         run: python3 tools/radar.py rd update
-      - name: Archive, backwards
-        run: python3 tools/radar.py rd backfill "${{ github.event.inputs.backfill || '6' }}"
       - name: Publish to the radar-data branch (one commit, replaced)
+        run: |
+          cd rd
+          rm -rf .git
+          git init -q -b radar-data
+          git config user.name "radar-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Radar rain maps"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" radar-data
+      - name: Archive, backwards (at most 9 minutes per run)
+        run: python3 tools/radar.py rd backfill "${{ github.event.inputs.backfill || '20' }}" 540
+      - name: Publish again with the archive days
         run: |
           cd rd
           rm -rf .git
