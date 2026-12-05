@@ -262,6 +262,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     </div>
     <label class="row">חניונים ונקודות מפגש<input type="checkbox" class="sw" id="meet" checked></label>
     <input type="checkbox" id="radar" hidden><button class="btn" id="wx-open" type="button" style="margin:4px 0 2px">מזג אוויר: מכ״ם, גשם שירד ותחזית מודלים</button>
+    <a class="btn" id="osm-changes" href="changes.html" style="display:block;margin:4px 0 2px;text-decoration:none;color:inherit;text-align:center">מה נמחק או השתנה ב-OSM באזור</a>
     <label class="row">שמורות ושטחי אש<input type="checkbox" class="sw" id="zones" checked></label>
     <label class="row">נחלים<input type="checkbox" class="sw" id="streams" checked></label>
     <label class="row">נקודות עניין<input type="checkbox" class="sw" id="pois" checked></label>
@@ -1751,5 +1752,6 @@ window.HF = { map, store, loadData, buildIndex, fitTo, closeCard, toggleLayers, 
 <script src="planner.js?v=16"></script>
 <script src="weather.js?v=2"></script>
 <script>document.getElementById("wx-open")?.addEventListener("click", () => window.HFWeather?.open("radar"));</script>
+<script>document.getElementById("osm-changes")?.addEventListener("click", e => { e.currentTarget.href = "changes.html" + location.hash; });</script>
 </body>
 </html>

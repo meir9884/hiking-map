@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>מה השתנה ב-OSM</title>
+<meta name="theme-color" content="#0b6bcb">
+<link rel="icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&display=swap" rel="stylesheet" crossorigin="anonymous">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.css" crossorigin="anonymous">
+<script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js" crossorigin="anonymous"></script>
+<style>
+:root { --ink:#111827; --muted:#6b7280; --faint:#9ca3af; --line:rgba(17,24,39,.08); --surface:rgba(255,255,255,.92);
+  --accent:#0b6bcb; --accent-soft:#eaf2fc; --shadow:0 1px 2px rgba(17,24,39,.06),0 6px 20px rgba(17,24,39,.10);
+  --del:#dc2626; --mod:#ea580c; --add:#15803d; }
+* { box-sizing:border-box; }
+html, body { margin:0; height:100%; font-family:"Heebo",system-ui,sans-serif; color:var(--ink); -webkit-font-smoothing:antialiased; background:#f5f1dc; }
+#map { position:absolute; inset:0; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+button, input { font-family:inherit; color:inherit; }
+.glass { background:var(--surface); backdrop-filter:blur(16px) saturate(1.4); -webkit-backdrop-filter:blur(16px) saturate(1.4); border:1px solid var(--line); box-shadow:var(--shadow); }
+.ltr { direction:ltr; unicode-bidi:isolate; font-variant-numeric:tabular-nums; }
+
+.card { position:absolute; z-index:5; top:calc(12px + env(safe-area-inset-top)); right:12px; width:min(380px, calc(100% - 24px));
+  max-height:calc(100% - 24px - env(safe-area-inset-top)); display:flex; flex-direction:column; border-radius:16px; overflow:hidden; }
+.card .head { padding:14px 16px 4px; display:flex; align-items:center; gap:8px; }
+.card .head h1 { margin:0; font-size:19px; font-weight:700; flex:1; }
+.back { text-decoration:none; color:var(--accent); font-size:13px; font-weight:500; white-space:nowrap; }
+.body { padding:4px 16px 14px; overflow:auto; }
+.grab { display:none; }
+h3 { margin:12px 0 6px; font-size:12px; font-weight:500; color:var(--muted); }
+.chips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.chip { border:1px solid var(--line); background:#fff; border-radius:999px; padding:6px 11px; font-size:12.5px; font-weight:500; cursor:pointer; }
+.chip[aria-pressed="true"] { background:var(--ink); color:#fff; border-color:var(--ink); }
+.chip input[type=date] { border:0; background:none; font-size:12.5px; padding:0; width:118px; }
+.seg { display:flex; background:rgba(17,24,39,.05); border-radius:10px; padding:3px; gap:2px; }
+.seg button { flex:1; border:0; background:none; padding:7px 4px; border-radius:8px; font-size:13px; font-weight:500; color:var(--muted); cursor:pointer; }
+.seg button[aria-pressed="true"] { background:#fff; color:var(--ink); box-shadow:0 1px 3px rgba(17,24,39,.12); }
+.kinds { display:flex; gap:6px; }
+.kind { flex:1; display:flex; align-items:center; justify-content:center; gap:6px; border:1px solid var(--line); background:#fff; border-radius:10px; padding:7px 4px; font-size:13px; font-weight:500; cursor:pointer; }
+.kind i { width:14px; height:4px; border-radius:2px; background:var(--c); }
+.kind[aria-pressed="false"] { opacity:.45; }
+.kind .n { color:var(--muted); font-size:12px; }
+.area { font-size:13px; color:var(--muted); }
+.summary { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:13px; color:var(--muted); }
+.btn { border:1px solid var(--line); background:#fff; border-radius:10px; padding:8px 10px; font-size:13px; font-weight:500; cursor:pointer; white-space:nowrap; }
+.primary { width:100%; height:46px; margin-top:12px; border:0; border-radius:12px; background:var(--ink); color:#fff; font-size:15px; font-weight:600; cursor:pointer; }
+.primary:disabled { opacity:.45; cursor:default; }
+.warn { background:#fff6e8; color:#8a4b00; border-radius:10px; padding:8px 10px; font-size:13px; line-height:1.45; margin-top:10px; }
+.tip { background:#eef6ff; color:#1e3a8a; border-radius:10px; padding:8px 10px; font-size:13px; line-height:1.45; margin-top:10px; }
+.status { font-size:13px; color:var(--muted); margin-top:10px; display:flex; gap:8px; align-items:center; }
+.spin { width:14px; height:14px; border:2px solid #d1d5db; border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+.list { margin-top:8px; display:flex; flex-direction:column; gap:6px; }
+.item { border-radius:12px; padding:9px 11px; background:#fff; border:1px solid var(--line); border-right:5px solid var(--c); cursor:pointer; text-align:right; width:100%; font-size:14px; }
+.item[aria-pressed="true"] { background:var(--accent-soft); }
+.item .t { font-weight:600; }
+.item .m { color:var(--muted); font-size:12px; margin-top:2px; }
+.item .d { display:none; margin-top:8px; font-size:12.5px; line-height:1.5; }
+.item[aria-pressed="true"] .d { display:block; }
+.d table { border-collapse:collapse; width:100%; margin:4px 0; }
+.d td { padding:2px 4px; border-top:1px solid var(--line); vertical-align:top; word-break:break-word; }
+.d td.k { color:var(--muted); white-space:nowrap; }
+.d .was { color:var(--del); text-decoration:line-through; }
+.d .now { color:var(--add); }
+.d a { color:var(--accent); text-decoration:none; font-weight:500; }
+.links { display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:6px; }
+.legend { display:flex; gap:12px; font-size:12px; color:var(--muted); margin-top:8px; flex-wrap:wrap; }
+.legend span { display:inline-flex; align-items:center; gap:5px; }
+.legend i { width:16px; height:0; border-top:3px solid var(--c); }
+.legend i.dash { border-top-style:dashed; }
+.foot { font-size:11px; color:var(--faint); margin-top:12px; line-height:1.5; }
+.foot a { color:inherit; }
+
+@media (max-width: 640px) {
+  .card { top:auto; bottom:0; right:0; width:100%; border-radius:18px 18px 0 0; max-height:62%; padding-bottom:env(safe-area-inset-bottom); transition:max-height .2s; }
+  .card.peek { max-height:118px; }
+  .grab { display:block; width:40px; height:5px; border-radius:3px; background:rgba(17,24,39,.22); margin:8px auto 0; border:0; padding:0; cursor:pointer; }
+  .card .head { padding-top:6px; }
+  .maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right { bottom:var(--sheet, 0px); }
+}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<section class="card glass" id="card" aria-label="מה השתנה ב-OSM">
+  <button class="grab" id="grab" aria-label="הגדלה או הקטנה"></button>
+  <div class="head"><h1>מה השתנה ב-OSM</h1><a class="back" id="back" href="./">חזרה למפה ←</a></div>
+  <div class="body">
+    <div id="form">
+    <div class="area" id="area"></div>
+    <h3>מתאריך</h3>
+    <div class="chips" id="since">
+      <button class="chip" data-d="7">שבוע</button>
+      <button class="chip" data-d="30" aria-pressed="true">חודש</button>
+      <button class="chip" data-d="91">3 חודשים</button>
+      <button class="chip" data-d="365">שנה</button>
+      <button class="chip" data-d="1095">3 שנים</button>
+      <label class="chip"><input type="date" id="from" aria-label="תאריך התחלה"></label>
+    </div>
+    <h3>מה לחפש</h3>
+    <div class="seg" id="what">
+      <button data-w="paths" aria-pressed="true">שבילים ודרכי עפר</button>
+      <button data-w="streams">נחלים</button>
+      <button data-w="all">הכול</button>
+    </div>
+    <button class="primary" id="go">חיפוש באזור שעל המסך</button>
+    </div>
+    <div class="summary" id="summary" hidden><span id="sumtxt"></span><button class="btn" id="again">חיפוש חדש</button></div>
+    <div id="msg"></div>
+    <div id="res" hidden>
+      <h3>תוצאות</h3>
+      <div class="kinds" id="kinds">
+        <button class="kind" data-k="del" aria-pressed="true" style="--c:var(--del)"><i></i>נמחקו <span class="n"></span></button>
+        <button class="kind" data-k="mod" aria-pressed="true" style="--c:var(--mod)"><i></i>השתנו <span class="n"></span></button>
+        <button class="kind" data-k="add" aria-pressed="false" style="--c:var(--add)"><i></i>נוספו <span class="n"></span></button>
+      </div>
+      <div class="legend">
+        <span><i class="dash" style="--c:var(--del)"></i>איך זה היה</span>
+        <span><i style="--c:#0b6bcb"></i>איך זה עכשיו</span>
+        <span><i style="--c:var(--add)"></i>חדש</span>
+      </div>
+      <div class="list" id="list"></div>
+    </div>
+    <div class="foot">הנתונים: ההיסטוריה של OpenStreetMap דרך Overpass (מכיל גם קווים שנמחקו). השרתים לפעמים עמוסים, אז החיפוש יכול לקחת עד דקה. זום רחוק או טווח ארוך מאטים אותו.</div>
+  </div>
+</section>
+<script>
+const $ = s => document.querySelector(s);
+const ENDPOINTS = ["https://overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
+const MAX_KM2 = 400;
+const QUERIES = {
+  paths: `way["highway"~"^(path|track|footway|bridleway|steps|cycleway)$"]`,
+  streams: `way["waterway"]`,
+  all: `way[!"building"](if:count_tags()>0);node(if:count_tags()>0)`
+};
+const TYPE_HE = { path: "שביל", footway: "שביל הליכה", track: "דרך עפר", bridleway: "שביל סוסים", steps: "מדרגות", cycleway: "שביל אופניים",
+  stream: "ערוץ", river: "נהר", wadi: "ואדי", canal: "תעלה", drain: "תעלת ניקוז", ditch: "תעלה", spring: "מעיין", peak: "פסגה",
+  viewpoint: "תצפית", cave_entrance: "מערה", ruins: "חורבה", archaeological_site: "אתר ארכאולוגי", parking: "חניה", camp_site: "חניון לילה", picnic_site: "חניון יום" };
+
+// ---------- map ----------
+const map = new maplibregl.Map({ container: "map", style: "https://tiles.openfreemap.org/styles/liberty",
+  center: [35.15, 31.6], zoom: 12, hash: true, attributionControl: { compact: true } });
+map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-left");
+const EMPTY = { type: "FeatureCollection", features: [] };
+map.on("load", () => {
+  map.addSource("ch", { type: "geojson", data: EMPTY, promoteId: "uid" });
+  const col = ["match", ["get", "k"], "del", "#dc2626", "mod", "#ea580c", "#15803d"];
+  const sel = ["boolean", ["feature-state", "sel"], false];
+  // old shapes: dashed red; new shape of a changed line: blue; new lines: green
+  map.addLayer({ id: "ch-glow", type: "line", source: "ch", filter: ["==", ["geometry-type"], "LineString"], layout: { "line-join": "round", "line-cap": "round" },
+    paint: { "line-color": "#fff", "line-width": ["case", sel, 11, 6], "line-opacity": 0.9 } });
+  map.addLayer({ id: "ch-old", type: "line", source: "ch", filter: ["all", ["==", ["geometry-type"], "LineString"], ["==", ["get", "v"], "old"]],
+    paint: { "line-color": "#dc2626", "line-width": ["case", sel, 5, 3], "line-dasharray": [2, 1.5] } });
+  map.addLayer({ id: "ch-new", type: "line", source: "ch", filter: ["all", ["==", ["geometry-type"], "LineString"], ["==", ["get", "v"], "new"]], layout: { "line-join": "round", "line-cap": "round" },
+    paint: { "line-color": ["match", ["get", "k"], "add", "#15803d", "#0b6bcb"], "line-width": ["case", sel, 5, 3] } });
+  map.addLayer({ id: "ch-pt", type: "circle", source: "ch", filter: ["==", ["geometry-type"], "Point"],
+    paint: { "circle-radius": ["case", sel, 9, 6], "circle-color": ["case", ["==", ["get", "v"], "old"], "#fff", col], "circle-stroke-color": col, "circle-stroke-width": 2.5 } });
+  for (const l of ["ch-old", "ch-new", "ch-pt"]) {
+    map.on("click", l, e => pick(e.features[0].properties.item));
+    map.on("mouseenter", l, () => map.getCanvas().style.cursor = "pointer");
+    map.on("mouseleave", l, () => map.getCanvas().style.cursor = "");
+  }
+  areaInfo();
+  if (items.length) show();   // results that arrived before the map finished loading
+});
+map.on("moveend", () => { areaInfo(); $("#back").href = "./" + location.hash; });
+
+function km2() {
+  const b = map.getBounds(), lat = (b.getNorth() + b.getSouth()) / 2;
+  return (b.getEast() - b.getWest()) * 111.32 * Math.cos(lat * Math.PI / 180) * (b.getNorth() - b.getSouth()) * 110.57;
+}
+function areaInfo() {
+  const a = km2();
+  $("#area").innerHTML = a > MAX_KM2
+    ? `האזור שעל המסך גדול מדי (<span class="ltr">${Math.round(a)}</span> קמ״ר). צריך להתקרב עד <span class="ltr">${MAX_KM2}</span> קמ״ר לכל היותר.`
+    : `האזור שעל המסך: <span class="ltr">${a < 10 ? a.toFixed(1) : Math.round(a)}</span> קמ״ר. אפשר להזיז ולהתקרב לפני החיפוש.`;
+  $("#go").disabled = a > MAX_KM2 || busy;
+}
+
+// ---------- form ----------
+let since = 30, what = "paths", busy = false;
+const iso = d => d.toISOString().slice(0, 10);
+$("#from").max = iso(new Date());
+$("#from").value = iso(new Date(Date.now() - 30 * 864e5));
+$("#since").addEventListener("click", e => {
+  const b = e.target.closest("button[data-d]"); if (!b) return;
+  since = +b.dataset.d; $("#from").value = iso(new Date(Date.now() - since * 864e5));
+  for (const x of $("#since").querySelectorAll(".chip")) x.setAttribute("aria-pressed", x === b ? "true" : "false");
+});
+$("#from").addEventListener("change", () => {
+  for (const x of $("#since").querySelectorAll(".chip")) x.setAttribute("aria-pressed", x.contains($("#from")) ? "true" : "false");
+});
+$("#what").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return; what = b.dataset.w;
+  for (const x of $("#what").children) x.setAttribute("aria-pressed", x === b ? "true" : "false");
+});
+$("#again").addEventListener("click", () => { $("#form").hidden = false; $("#summary").hidden = true; });
+$("#grab").addEventListener("click", () => { $("#card").classList.toggle("peek"); sheetH(); });
+function sheetH() { document.documentElement.style.setProperty("--sheet", matchMedia("(max-width:640px)").matches ? $("#card").offsetHeight + "px" : "0px"); }
+new ResizeObserver(sheetH).observe($("#card"));
+
+// ---------- query ----------
+async function overpass(q, onTry) {
+  let last = "";
+  for (const [i, url] of ENDPOINTS.entries()) {
+    onTry(i);
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 100000);
+    try {
+      const r = await fetch(url, { method: "POST", body: new URLSearchParams({ data: q }), signal: ctl.signal });
+      const txt = await r.text();
+      const remark = txt.match(/<remark>([\s\S]*?)<\/remark>/)?.[1] || "";   // a "successful" answer can still say the query failed
+      if (r.ok && txt.startsWith("<?xml") && txt.includes("<osm") && !/error|timed out|out of memory/i.test(remark)) return txt;
+      last = /timed out/i.test(remark) ? "השרת לא הספיק לסיים" : /memory/i.test(remark) ? "האזור או הטווח גדולים מדי לשרת" : r.status === 429 ? "יותר מדי בקשות" : r.status >= 500 ? "השרת עמוס" : "השרת לא זמין";
+    } catch (e) { last = e.name === "AbortError" ? "לא ענה בזמן" : "אין חיבור"; }
+    finally { clearTimeout(t); }
+  }
+  throw new Error(last);
+}
+
+$("#go").addEventListener("click", async () => {
+  const b = map.getBounds(), from = $("#from").value;
+  const bb = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(x => x.toFixed(5)).join(",");
+  const parts = QUERIES[what].split(";").map(s => s + `(${bb})`).join(";");
+  const q = `[out:xml][timeout:120][adiff:"${from}T00:00:00Z"];(${parts};);out meta geom;`;
+  busy = true; areaInfo(); $("#res").hidden = true; setData([]);
+  const say = h => $("#msg").innerHTML = h;
+  try {
+    const xml = await overpass(q, i => say(`<div class="status"><span class="spin"></span>${i ? "השרת הקודם עמוס, מנסה שרת אחר…" : "מחפש בהיסטוריה של OSM…"}</div>`));
+    items = parse(xml); say("");
+    if (items.length) {
+      $("#form").hidden = true; $("#summary").hidden = false;
+      $("#sumtxt").innerHTML = `${$("#what [aria-pressed=true]").textContent} · מ-<span class="ltr">${from.split("-").reverse().join(".")}</span>`;
+    }
+    if (!items.length) say(`<div class="tip">לא נמצאו שינויים באזור הזה מ-<span class="ltr">${from.split("-").reverse().join(".")}</span>. אפשר לנסות טווח ארוך יותר.</div>`);
+    show();
+  } catch (e) {
+    say(`<div class="warn">כל שרתי ההיסטוריה של OSM עמוסים כרגע (האחרון: ${e.message}). כדאי לנסות שוב בעוד דקה או שתיים. אזור קטן יותר או טווח קצר יותר עוברים מהר יותר.</div>`);
+  } finally { busy = false; areaInfo(); }
+});
+
+// ---------- parse the augmented diff ----------
+let items = [], selUid = null;
+const tagsOf = el => Object.fromEntries([...el.querySelectorAll(":scope > tag")].map(t => [t.getAttribute("k"), t.getAttribute("v")]));
+const geomOf = el => el.tagName === "node" ? [[+el.getAttribute("lon"), +el.getAttribute("lat")]]
+  : [...el.querySelectorAll(":scope > nd")].filter(n => n.hasAttribute("lat")).map(n => [+n.getAttribute("lon"), +n.getAttribute("lat")]);
+const metaOf = el => ({ v: +el.getAttribute("version"), t: el.getAttribute("timestamp"), u: el.getAttribute("user"), cs: el.getAttribute("changeset"), visible: el.getAttribute("visible") !== "false" });
+function lenKm(g) { let s = 0; for (let i = 1; i < g.length; i++) s += Math.hypot((g[i][0] - g[i - 1][0]) * 111.32 * Math.cos(g[i][1] * Math.PI / 180), (g[i][1] - g[i - 1][1]) * 110.57); return s; }
+
+function parse(txt) {
+  const doc = new DOMParser().parseFromString(txt, "text/xml"), out = [];
+  for (const a of doc.querySelectorAll("osm > action")) {
+    const type = a.getAttribute("type");
+    const oldEl = a.querySelector(":scope > old > *"), newEl = type === "create" ? a.querySelector(":scope > *") : a.querySelector(":scope > new > *");
+    const el = newEl || oldEl; if (!el) continue;
+    const it = { uid: out.length + 1, osm: el.tagName, id: el.getAttribute("id") };
+    if (type === "create") { Object.assign(it, { k: "add", newT: tagsOf(newEl), newG: geomOf(newEl), m: metaOf(newEl) }); }
+    else {
+      const oT = tagsOf(oldEl), nT = newEl ? tagsOf(newEl) : {}, oG = geomOf(oldEl), nG = newEl ? geomOf(newEl) : [];
+      const nm = newEl ? metaOf(newEl) : metaOf(oldEl);
+      if (type === "delete") {
+        // "delete" with a visible new version = it still exists, but no longer matches (e.g. no longer a path)
+        Object.assign(it, { k: "del", oldT: oT, newT: nm.visible ? nT : null, oldG: oG, newG: nm.visible ? nG : null, gone: !nm.visible, m: nm, om: metaOf(oldEl) });
+      } else {
+        const tagCh = JSON.stringify(oT) !== JSON.stringify(nT), geoCh = JSON.stringify(oG) !== JSON.stringify(nG);
+        if (!tagCh && !geoCh) continue;
+        Object.assign(it, { k: "mod", oldT: oT, newT: nT, oldG: oG, newG: nG, tagCh, geoCh, m: nm, om: metaOf(oldEl) });
+        // a name that disappeared or a path that got much shorter counts as something removed
+        if ((oT.name && !nT.name) || (it.osm === "way" && lenKm(nG) < lenKm(oG) * 0.6)) it.k = "del", it.partial = true;
+      }
+    }
+    if (!(it.oldG?.length || it.newG?.length)) continue;
+    out.push(it);
+  }
+  return out.sort((a, b) => (b.m.t || "").localeCompare(a.m.t || ""));
+}
+
+// ---------- show ----------
+const on = { del: true, mod: true, add: false };
+$("#kinds").addEventListener("click", e => {
+  const b = e.target.closest(".kind"); if (!b) return;
+  on[b.dataset.k] = !on[b.dataset.k]; b.setAttribute("aria-pressed", on[b.dataset.k]); show();
+});
+function setData(list) {
+  const f = [];
+  for (const it of list) {
+    const add = (g, v) => g?.length && f.push({ type: "Feature", properties: { uid: it.uid * 2 + (v === "old" ? 0 : 1), item: it.uid, k: it.k, v },
+      geometry: g.length === 1 ? { type: "Point", coordinates: g[0] } : { type: "LineString", coordinates: g } });
+    if (it.k !== "add") add(it.oldG, "old");
+    add(it.newG, "new");
+  }
+  map.getSource("ch")?.setData({ type: "FeatureCollection", features: f });
+}
+const nameOf = t => t?.["name:he"] || t?.name || "";
+function kindOf(it) {
+  const t = it.oldT || it.newT || {};
+  const v = t.highway || t.waterway || t.natural || t.tourism || t.amenity || t.historic || t.leisure || t.landuse || "";
+  return TYPE_HE[v] || (t.highway ? "דרך" : t.waterway ? "נחל" : v || (it.osm === "node" ? "נקודה" : "קו"));
+}
+const fmtD = s => s ? new Date(s).toLocaleDateString("he-IL", { day: "numeric", month: "numeric", year: "2-digit" }) : "";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+function what1(it) {
+  if (it.k === "add") return "נוסף";
+  if (it.k === "del") return it.gone ? "נמחק" : it.partial ? (nameOf(it.oldT) && !nameOf(it.newT) ? "השם הוסר" : "קוצר") : "כבר לא " + kindOf(it);
+  const named = !nameOf(it.oldT) && nameOf(it.newT), renamed = nameOf(it.oldT) && nameOf(it.newT) && nameOf(it.oldT) !== nameOf(it.newT);
+  return [named && "קיבל שם", renamed && "השם שונה", it.geoCh && (it.osm === "node" ? "הנקודה זזה" : "הקו השתנה"),
+    it.tagCh && !named && !renamed && "התגיות השתנו"].filter(Boolean).join(" · ");
+}
+function details(it) {
+  const rows = [];
+  if (it.osm === "way" && (it.oldG?.length > 1 || it.newG?.length > 1)) {
+    const a = it.oldG?.length > 1 ? lenKm(it.oldG) : 0, b = it.newG?.length > 1 ? lenKm(it.newG) : 0;
+    rows.push(`<tr><td class="k">אורך</td><td><span class="ltr">${it.k === "add" ? "" : a.toFixed(2) + " ← "}${it.gone ? "0" : b.toFixed(2)}</span> ק״מ</td></tr>`);
+  }
+  const o = it.oldT || {}, n = it.gone ? {} : it.newT || {};
+  for (const k of [...new Set([...Object.keys(o), ...Object.keys(n)])].sort()) {
+    if (o[k] === n[k]) continue;
+    rows.push(`<tr><td class="k ltr">${esc(k)}</td><td>${k in o ? `<span class="was">${esc(o[k])}</span> ` : ""}${k in n ? `<span class="now">${esc(n[k])}</span>` : ""}</td></tr>`);
+  }
+  const who = it.k === "add" ? "" : `<div>הגרסה הקודמת: <span class="ltr">v${it.om.v}</span>, ${esc(it.om.u)}, ${fmtD(it.om.t)}</div>`;
+  return `${who}${rows.length ? `<table>${rows.join("")}</table>` : ""}
+    <div class="links">
+      <a href="https://www.openstreetmap.org/${it.osm}/${it.id}/history" target="_blank" rel="noopener">היסטוריה ב-OSM</a>
+      <a href="https://www.openstreetmap.org/changeset/${it.m.cs}" target="_blank" rel="noopener">העריכה <span class="ltr">#${it.m.cs}</span></a>
+      <a href="https://pewu.github.io/osm-history/#/${it.osm}/${it.id}" target="_blank" rel="noopener">כל הגרסאות על מפה</a>
+    </div>`;
+}
+function show() {
+  for (const k of ["del", "mod", "add"]) $(`.kind[data-k=${k}] .n`).textContent = items.filter(i => i.k === k).length;
+  const vis = items.filter(i => on[i.k]);
+  setData(vis);
+  $("#res").hidden = !items.length;
+  $("#list").innerHTML = vis.slice(0, 300).map(it => {
+    const c = { del: "var(--del)", mod: "var(--mod)", add: "var(--add)" }[it.k];
+    const nm = nameOf(it.oldT) || nameOf(it.newT);
+    return `<button class="item" style="--c:${c}" data-uid="${it.uid}" aria-pressed="${it.uid === selUid}">
+      <div class="t">${esc(nm || kindOf(it))}${nm ? ` <span style="font-weight:400;color:var(--muted)">· ${esc(kindOf(it))}</span>` : ""}</div>
+      <div class="m">${what1(it)} · ${fmtD(it.m.t)} · ${esc(it.m.u)}</div>
+      <div class="d">${details(it)}</div></button>`;
+  }).join("") + (vis.length > 300 ? `<div class="area">מוצגים 300 הראשונים מתוך <span class="ltr">${vis.length}</span>. כדאי להתקרב.</div>` : "");
+}
+$("#list").addEventListener("click", e => {
+  if (e.target.closest("a")) return;
+  const b = e.target.closest(".item"); if (b) pick(+b.dataset.uid, true);
+});
+function pick(uid, fly) {
+  const it = items.find(i => i.uid === uid); if (!it) return;
+  if (selUid) for (const v of [0, 1]) map.setFeatureState({ source: "ch", id: selUid * 2 + v }, { sel: false });
+  selUid = selUid === uid && fly ? null : uid;
+  if (selUid) for (const v of [0, 1]) map.setFeatureState({ source: "ch", id: uid * 2 + v }, { sel: true });
+  for (const x of $("#list").children) x.setAttribute?.("aria-pressed", +x.dataset.uid === selUid);
+  if (!selUid) return;
+  const g = [...(it.oldG || []), ...(it.newG || [])];
+  if (fly) {
+    const bb = g.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(g[0], g[0]));
+    const phone = matchMedia("(max-width:640px)").matches;
+    map.fitBounds(bb, { padding: phone ? { top: 40, bottom: $("#card").offsetHeight + 20, left: 30, right: 30 } : { top: 40, bottom: 40, left: 40, right: 420 }, maxZoom: 16 });
+  } else {
+    $(`.item[data-uid="${uid}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    $("#card").classList.remove("peek");
+  }
+}
+</script>
+</body>
+</html>
