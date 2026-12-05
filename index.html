@@ -421,6 +421,9 @@ map.on("style.load", () => {
   lab("label_village", "Noto Sans Regular", ["interpolate", ["linear"], ["zoom"], 9, 10.5, 12, 12.5, 15, 15]);
   // small unnamed gullies from the base map only up close
   for (const [id, z] of [["waterway_other", 12], ["waterway_line_label", 13], ["waterway_tunnel", 13]]) if (map.getLayer(id)) map.setLayerZoomRange(id, z, 24);
+  // named streams are drawn (and labelled) by our own "streams" layer: drop them from the base map so they are not drawn twice
+  for (const id of ["waterway_river", "waterway_other", "waterway_tunnel"]) if (map.getLayer(id))
+    map.setFilter(id, ["all", map.getFilter(id) || true, ["==", ["coalesce", ["get", "name"], ""], ""]]);
 
   for (const [k, r] of Object.entries(RASTERS)) {
     map.addSource("r-" + k, { type: "raster", tiles: r.tiles, tileSize: 256, maxzoom: r.maxzoom, attribution: r.attribution });
@@ -1185,6 +1188,7 @@ const ROADS_LOOK = [...ROAD_COLORS,
   ["road_secondary_tertiary", "line-width", ex(0.8, 2.8, 14)],
   ["hillshade", "hillshade-exaggeration", 0.28], ["contours", "line-color", "rgba(150,120,80,.28)"],
 ];
+const ALWAYS_HIDE = ["waterway_line_label"];   // stream names come from our own streams layer
 const OUT_HIDE = ["road_path_pedestrian", "road_service_track", "road_service_track_casing", "tunnel_path_pedestrian", "bridge_path_pedestrian", "bridge_path_pedestrian_casing", "highway-name-path"];
 const lookOrig = {};
 let lookOn = null;
@@ -1202,7 +1206,7 @@ function applyLook(name) {
 function applyLayers() {
   const vec = isVec(), out = state.base === "outdoor";
   applyLook(state.base);
-  for (const id of vectorLayerIds) setVis(id, vec && !(out && OUT_HIDE.includes(id)));
+  for (const id of vectorLayerIds) setVis(id, vec && !(out && OUT_HIDE.includes(id)) && !ALWAYS_HIDE.includes(id));
   const hike = state.base !== "roads";   // the road map stays clean: no trails, dirt tracks or contours
   for (const id of ["paths-track", "paths-foot"]) setVis(id, vec && hike && $("paths").checked);
   $("row-paths").classList.toggle("off", !vec);
