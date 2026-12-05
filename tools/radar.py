@@ -55,33 +55,42 @@ def rate(rgb):
 
 # ---------------- PNG in and out (no packages) ----------------
 def read_frame(data):
-    """IMS palette PNG -> list of mm/hour for the crop box"""
-    pos, idat, pal, trns, w = 8, [], None, b"", 0
+    """IMS radar PNG (palette, or RGB/RGBA in a few frames) -> list of mm/hour for the crop box"""
+    pos, idat, pal, trns, w, h, bd, ct = 8, [], None, b"", 0, 0, 0, 0
     while pos < len(data):
         ln, typ = struct.unpack(">I4s", data[pos:pos + 8]); body = data[pos + 8:pos + 8 + ln]; pos += 12 + ln
-        if typ == b"IHDR": w, h, bd, ct = struct.unpack(">IIBB", body[:10]); assert bd == 8 and ct == 3 and w == SIZE
+        if typ == b"IHDR": w, h, bd, ct, _, _, il = struct.unpack(">IIBBBBB", body[:13])
         elif typ == b"PLTE": pal = [tuple(body[i:i + 3]) for i in range(0, len(body), 3)]
         elif typ == b"tRNS": trns = body
         elif typ == b"IDAT": idat.append(body)
-    alpha = list(trns) + [255] * (len(pal) - len(trns))
-    lut = [rate(pal[k]) if alpha[k] > 0 else 0.0 for k in range(len(pal))]
-    if not any(lut): return [0.0] * (CW * CH)
+    if w == SIZE and h == SIZE and ct in (0, 4): return [0.0] * (CW * CH)   # grey images: IMS writes these when there is no rain echo
+    if w != SIZE or h != SIZE or bd != 8 or ct not in (2, 3, 6) or il: raise ValueError(f"unexpected image {w}x{h} depth {bd} type {ct}")
+    bpp = {2: 3, 3: 1, 6: 4}[ct]
+    if ct == 3:
+        alpha = list(trns) + [255] * (len(pal) - len(trns))
+        lut = [rate(pal[k]) if alpha[k] > 0 else 0.0 for k in range(len(pal))]
+        if not any(lut): return [0.0] * (CW * CH)
     raw = zlib.decompress(b"".join(idat))
-    out, prev, p = [], bytearray(w), 0
+    out, stride, prev, p = [], w * bpp, bytearray(w * bpp), 0
     for r in range(Y1):
-        f = raw[p]; line = bytearray(raw[p + 1:p + 1 + w]); p += 1 + w
+        f = raw[p]; line = bytearray(raw[p + 1:p + 1 + stride]); p += 1 + stride
         if f == 1:
-            for i in range(1, w): line[i] = (line[i] + line[i - 1]) & 255
+            for i in range(bpp, stride): line[i] = (line[i] + line[i - bpp]) & 255
         elif f == 2:
-            for i in range(w): line[i] = (line[i] + prev[i]) & 255
+            for i in range(stride): line[i] = (line[i] + prev[i]) & 255
         elif f == 3:
-            for i in range(w): line[i] = (line[i] + ((line[i - 1] if i else 0) + prev[i]) // 2) & 255
+            for i in range(stride): line[i] = (line[i] + ((line[i - bpp] if i >= bpp else 0) + prev[i]) // 2) & 255
         elif f == 4:
-            for i in range(w):
-                a = line[i - 1] if i else 0; b = prev[i]; c = prev[i - 1] if i else 0
+            for i in range(stride):
+                a = line[i - bpp] if i >= bpp else 0; b = prev[i]; c = prev[i - bpp] if i >= bpp else 0
                 pp = a + b - c; pa, pb, pc = abs(pp - a), abs(pp - b), abs(pp - c)
                 line[i] = (line[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
-        if r >= Y0: out.extend(lut[k] for k in line[X0:X1])
+        if r >= Y0:
+            if ct == 3: out.extend(lut[k] for k in line[X0:X1])
+            else:
+                for x in range(X0, X1):
+                    o = x * bpp
+                    out.append(0.0 if ct == 6 and line[o + 3] == 0 else rate(tuple(line[o:o + 3])))
         prev = line
     return out
 
@@ -141,7 +150,11 @@ POOL = ThreadPoolExecutor(6)
 def frames(stamps):
     """stamp -> mm/hour list (or None when the image is missing)"""
     datas = list(POOL.map(fetch, stamps))
-    return [read_frame(d) if d and d[:4] == b"\x89PNG" else None for d in datas]
+    out = []
+    for s, d in zip(stamps, datas):
+        try: out.append(read_frame(d) if d and d[:4] == b"\x89PNG" else None)
+        except Exception as e: print("  skip image", s, e); out.append(None)
+    return out
 
 
 def accumulate(stamps):
