@@ -92,7 +92,9 @@ async function tg(method, body) {
 async function send(text, { chat = CHAT, quiet = false } = {}) {
   out.push(text);
   if (DRY || !TOKEN || !chat) { console.log(`--- to ${chat}${quiet ? " (silent)" : ""} ---\n${text}\n`); return; }
-  await tg("sendMessage", { chat_id: chat, text, disable_notification: quiet, link_preview_options: { is_disabled: true } });
+  // people who are in get the buttons under the chat: one tap instead of typing
+  const kb = state.users[String(chat)]?.ok ? { reply_markup: { keyboard: [[{ text: "רשימה" }, { text: "מצב" }], [{ text: "עזרה" }]], resize_keyboard: true, is_persistent: true } } : {};
+  await tg("sendMessage", { chat_id: chat, text, disable_notification: quiet, link_preview_options: { is_disabled: true }, ...kb });
 }
 
 // ---------- commands ----------
@@ -112,14 +114,22 @@ const HELP = `אני עוקב בשבילך אחרי נחלים ומודיע כש
 רשימה - הנחלים שבמעקב שלך
 מצב - התחזית של כולם עכשיו
 
+אפשר גם ללחוץ על הכפתורים למטה, או על / לתפריט הפקודות.
+
 הרשימה שלך פרטית, ורק אתה מקבל עליה הודעות. אני בודק הודעות, תחזית ומכ״ם כמה פעמים ביום ועונה בבדיקה הבאה.`;
 const OWNER_HELP = `\n\nכמנהל:\nמשתמשים - מי רשום ומי מחכה לאישור\nאשר 12345 · דחה 12345`;
-const MAX_STREAMS = 30, MAX_PEOPLE = 40;
+const MAX_STREAMS = 30, MAX_PEOPLE = 40, MENU_V = 1;
 const wantStatus = new Set(), added = new Map();   // chat → the streams added in this run
 const who = (id, u) => `${u.name || "בלי שם"} (${id})`;
 async function commands() {
   if (!TOKEN && !E.WATCH_UPDATES) return;
   if (TOKEN && !watch.bot) { const me = await tg("getMe"); if (me?.username) watch.bot = me.username; }
+  if (TOKEN && state.menu !== MENU_V) {   // the "/" menu in Telegram; the owner sees one more line
+    const cmds = [["add", "הוספת נחל למעקב: /add נחל צין"], ["remove", "הסרת נחל: /remove נחל צין"], ["list", "הנחלים שבמעקב שלי"], ["status", "התחזית של הנחלים שלי עכשיו"], ["help", "איך משתמשים"]].map(([command, description]) => ({ command, description }));
+    const a = await tg("setMyCommands", { commands: cmds });
+    const b = CHAT ? await tg("setMyCommands", { commands: [...cmds, { command: "users", description: "מי רשום ומי מחכה לאישור" }], scope: { type: "chat", chat_id: +CHAT } }) : true;
+    if (a && b) state.menu = MENU_V;
+  }
   const ups = E.WATCH_UPDATES ? JSON.parse(fs.readFileSync(E.WATCH_UPDATES, "utf8")) : await tg("getUpdates", { offset: state.offset || 0, timeout: 0, allowed_updates: ["message"] }) || [];
   for (const up of ups) {
     state.offset = Math.max(state.offset || 0, up.update_id + 1);
@@ -138,9 +148,9 @@ async function commands() {
       continue;
     }
     if (!u.name && m.from?.first_name) u.name = m.from.first_name.slice(0, 40);
-    const adm = from === CHAT && text.match(/^(אשר|דחה|משתמשים)(?:\s+(-?\d+))?$/);
+    const adm = from === CHAT && text.match(/^(אשר|דחה|משתמשים|\/users)(?:\s+(-?\d+))?$/);
     if (adm) {
-      const [, cmd, id] = adm, t = id && state.users[id];
+      const id = adm[2], cmd = adm[1] === "/users" ? "משתמשים" : adm[1], t = id && state.users[id];
       if (cmd === "משתמשים") await say(Object.entries(state.users).map(([i, x]) => `${who(i, x)}: ${x.ok ? `${x.streams.length} נחלים` : x.no ? "נדחה" : "מחכה לאישור"}`).join("\n"));
       else if (!t || id === CHAT) await say("לא מצאתי משתמש עם המספר הזה. כתוב: משתמשים");
       else if (cmd === "אשר") { const was = t.ok; t.ok = true; delete t.no; await say(`אישרתי את ${who(id, t)}.`); if (!was) await send(`אושרת. ${HELP}`, { chat: id }); }
@@ -157,7 +167,9 @@ async function commands() {
         else if (u.streams.length >= MAX_STREAMS) await say(`אפשר לעקוב אחרי עד ${MAX_STREAMS} נחלים. הסר אחד כדי להוסיף.`);
         else { u.streams.push(f.name); if (!added.has(from)) added.set(from, []); added.get(from).push(f.name); }
       } else { const k = u.streams.indexOf(f.name); if (k < 0) await say(`${f.name} לא היה במעקב שלך.`); else { u.streams.splice(k, 1); delete u.s[f.name]; await say(`הסרתי את ${f.name} מהמעקב שלך.`); } }
-    } else if (/^(\/list|רשימה)/.test(text)) await say(u.streams.length ? `במעקב שלך (${u.streams.length}):\n${u.streams.join("\n")}` : "אין עדיין נחלים במעקב שלך. כתוב לי למשל: הוסף נחל צין");
+    } else if (/^(\/add|הוסף|\+)$/.test(text)) await say("איזה נחל להוסיף? כתוב את השם אחרי המילה, למשל:\nהוסף נחל צין");
+    else if (/^(\/remove|\/del|הסר|-)$/.test(text)) await say(u.streams.length ? `איזה נחל להסיר? כתוב למשל:\nהסר ${u.streams[0]}` : "אין נחלים במעקב שלך.");
+    else if (/^(\/list|רשימה)/.test(text)) await say(u.streams.length ? `במעקב שלך (${u.streams.length}):\n${u.streams.join("\n")}` : "אין עדיין נחלים במעקב שלך. כתוב לי למשל: הוסף נחל צין");
     else if (/^(\/status|מצב)/.test(text)) wantStatus.add(from);
     else await say(HELP + (from === CHAT ? OWNER_HELP : ""));
   }
