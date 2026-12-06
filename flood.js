@@ -36,16 +36,19 @@
   }
   async function forecast(g) {
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${g.pts.map(p => p[0]).join(",")}&longitude=${g.pts.map(p => p[1]).join(",")}&daily=precipitation_sum&models=${MODELS.map(m => m[0]).join(",")}&timezone=Asia%2FJerusalem&forecast_days=${DAYS_N}`;
-    const r = await getJSON(url, "hf_flood_fc", 2 * 3600e3);
-    const arr = Array.isArray(r.j) ? r.j : [r.j];
-    // rain[m][d][n]
-    return { t: r.t, stale: r.stale, time: arr[0].daily.time, rain: MODELS.map(([id]) => Array.from({ length: DAYS_N }, (_, d) => arr.map(a => a.daily[`precipitation_sum_${id}`]?.[d] ?? null))) };
+    // the file on wx-data first (see index.html): no quota; the service itself only when the file is old
+    return window.HF.wxEither("flood", 6 * 3600e3, async () => {
+      const r = await getJSON(url, "hf_flood_fc", 2 * 3600e3);
+      const arr = Array.isArray(r.j) ? r.j : [r.j];
+      // rain[m][d][n]
+      return { t: r.t, stale: r.stale, time: arr[0].daily.time, rain: MODELS.map(([id]) => Array.from({ length: DAYS_N }, (_, d) => arr.map(a => a.daily[`precipitation_sum_${id}`]?.[d] ?? null))) };
+    }, s => ({ t: s.at, stale: Date.now() - s.at > 12 * 3600e3, time: s.time, rain: s.rain }));
   }
 
-  async function compute() {
+  async function compute(fcIn, quiet) {
     const [D, g] = await Promise.all([loadData("flood"), loadGrid()]);
     data = D;
-    const fc = await forecast(g);
+    const fc = fcIn || await forecast(g);
     const M = MODELS.length;
     // runoff of one set of weights for model m, day d
     const ex = (w, m, d) => { let q = 0; for (const [n, a] of w) { const r = fc.rain[m][d][n]; if (r != null && r > g.T[n]) q += a * (r - g.T[n]); } return q; };
@@ -76,8 +79,9 @@
       const top = days[best];
       return { i, r, days, best, lvl: top.lvl, weak: top.lvl === 0 && days.some(x => x.any >= 1), agree: top.agree };
     });
-    res = { fc, reaches, when: hebDate() };
-    return res;
+    const out = { fc, reaches, when: hebDate() };
+    if (!quiet) res = out;
+    return out;
   }
 
   // ---------- map ----------
@@ -467,5 +471,13 @@
     }
   }
   function minimize() { if (F.on) { F.min = true; panel?.classList.remove("open"); } }
-  window.HFFlood = { setOn, minimize, get on() { return F.on; }, get min() { return F.min; }, restore() { if (F.on) { window.HFWeather?.minimize?.(); closeCard(); F.min = false; ensurePanel().classList.add("open"); } }, reachAt: i => res?.reaches[i] };
+  // the highest level anywhere in the next 3 days, for the dot on the "תחזית" chip. Only from the forecast file, and the
+  // answer is kept until that file changes, so opening the site does not load the reaches or spend the quota each time.
+  async function peek() {
+    const s = await window.HF.wxStatic("flood"); if (!s || Date.now() - s.at > 18 * 3600e3) return 0;
+    const k = window.HF.store.get("hf_flood_peek"); if (k && k.at === s.at) return k.lvl;
+    const r = await compute({ t: s.at, time: s.time, rain: s.rain }, true), lvl = Math.max(0, ...r.reaches.map(x => x.lvl));
+    window.HF.store.set("hf_flood_peek", { at: s.at, lvl }); return lvl;
+  }
+  window.HFFlood = { peek, setOn, minimize, get on() { return F.on; }, get min() { return F.min; }, restore() { if (F.on) { window.HFWeather?.minimize?.(); closeCard(); F.min = false; ensurePanel().classList.add("open"); } }, reachAt: i => res?.reaches[i] };
 })();

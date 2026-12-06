@@ -12,6 +12,7 @@ const OUT = process.argv[2] || "wx";
 const G = JSON.parse(fs.readFileSync(new URL("../data/wxgrid.json", import.meta.url), "utf8"));
 const P = G.idx.map(k => [+(G.lat0 + Math.floor(k / G.nx) * G.step).toFixed(2), +(G.lon0 + (k % G.nx) * G.step).toFixed(2)]);
 const MODELS = ["ecmwf_ifs025", "icon_seamless", "gfs_seamless"], OM = "https://api.open-meteo.com/v1/forecast", TZ = "&timezone=Asia%2FJerusalem";
+const FC_MODELS = ["ecmwf_ifs", "icon_seamless", "gfs_seamless"];   // the ids weather.js asks for
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const r1 = v => v == null ? null : Math.round(v * 10) / 10;
 async function grid(query, chunk = 100) {   // the whole grid, in parts; the service limits calls per minute
@@ -31,8 +32,8 @@ async function grid(query, chunk = 100) {   // the whole grid, in parts; the ser
 }
 const save = (name, obj) => { fs.mkdirSync(OUT, { recursive: true }); const s = JSON.stringify({ at: Date.now(), ...obj }); fs.writeFileSync(`${OUT}/${name}.json`, s); console.log(name, (s.length / 1024).toFixed(0), "KB"); };
 const jobs = {
-  async fc() { const j = await grid(`hourly=precipitation&models=${MODELS.join(",")}&forecast_days=7&timeformat=unixtime`);
-    save("fc", { t: j[0].hourly.time, by: Object.fromEntries(MODELS.map(m => [m, j.map(l => (l.hourly["precipitation_" + m] || []).map(r1))])) }); },
+  async fc() { const j = await grid(`hourly=precipitation&models=${FC_MODELS.join(",")}&forecast_days=7&timeformat=unixtime`);
+    save("fc", { t: j[0].hourly.time, by: Object.fromEntries(FC_MODELS.map(m => [m, j.map(l => (l.hourly["precipitation_" + m] || []).map(r1))])) }); },
   async flood() { const j = await grid(`daily=precipitation_sum&models=${MODELS.join(",")}&forecast_days=3`);
     save("flood", { time: j[0].daily.time, rain: MODELS.map(m => [0, 1, 2].map(d => j.map(l => r1(l.daily["precipitation_sum_" + m]?.[d])))) }); },
   async recent() { const j = await grid(`hourly=precipitation&past_days=3&forecast_days=1&timeformat=unixtime`);

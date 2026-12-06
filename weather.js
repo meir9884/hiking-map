@@ -97,7 +97,7 @@
   @media (max-width: 640px) {
     .wxp { transition: height .32s cubic-bezier(.2,.8,.2,1), left .32s, right .32s, bottom .32s, border-radius .32s; }
     .wxp[data-sheet="peek"] { height: calc(178px + env(safe-area-inset-bottom)); }
-    .wxp.rdr[data-sheet="peek"] { left: 16px; right: 16px; bottom: calc(14px + env(safe-area-inset-bottom)); height: 84px; border-radius: 20px; padding-bottom: 0;
+    .wxp.rdr[data-sheet="peek"] { left: 12px; right: 58px; bottom: calc(14px + env(safe-area-inset-bottom)); height: 84px; border-radius: 20px; padding-bottom: 0;
                                    background: rgba(255,255,255,.74); box-shadow: 0 4px 18px rgba(17,24,39,.13); }
     .wxp.rdr[data-sheet="peek"] > .tp-h, .wxp.rdr[data-sheet="peek"] > .tabs, .wxp.rdr[data-sheet="peek"] > .tp-b { display: none; }
     .wxp.rdr[data-sheet="peek"] > .wx-fl { display: block; }
@@ -107,6 +107,9 @@
     .wx-fl .r1 { display: flex; align-items: center; gap: 8px; }
     .wx-fl .rnd { width: 30px; height: 30px; background: var(--water); }
     .wx-fl .rnd svg { width: 11px; height: 11px; }
+    .wxp.t-fc .wx-fl .rnd { background: var(--topic); }
+    .wxp.t-fc .wx-fl input[type=range]::-webkit-slider-thumb { background: var(--topic); }
+    .wxp.t-fc .wx-fl input[type=range]::-moz-range-thumb { background: var(--topic); }
     .wx-fl .tt { flex: 1; min-width: 0; line-height: 1.2; }
     .wx-fl .tt b { display: block; font-size: 13px; font-weight: 600; }
     .wx-fl .tt small { display: block; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -118,12 +121,13 @@
     .wx-fl input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 8px; height: 18px; margin-top: -7px; border-radius: 4px; background: var(--water); border: 1.5px solid #fff; box-shadow: 0 1px 3px rgba(17,24,39,.28); }
     .wx-fl input[type=range]::-moz-range-thumb { width: 5px; height: 15px; border-radius: 4px; background: var(--water); border: 1.5px solid #fff; box-shadow: 0 1px 3px rgba(17,24,39,.28); }
     .wx-fl .ends { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: -3px; }
-    #wx-lgf.on { display: block; position: absolute; z-index: 4; left: 16px; bottom: calc(105px + env(safe-area-inset-bottom)); padding: 5px 7px 3px; border-radius: 10px; font-size: 9px; color: var(--muted);
-                 background: rgba(255,255,255,.7); font-variant-numeric: tabular-nums; direction: ltr; pointer-events: none; transition: bottom .32s; }
-    #wx-lgf.low { bottom: calc(64px + env(safe-area-inset-bottom)); }
-    #wx-lgf .st { display: flex; width: 96px; height: 4px; border-radius: 3px; overflow: hidden; }
+    /* the rain-rate key: a hairline strip on the right edge, above the map buttons */
+    #wx-lgf.on { display: flex; align-items: stretch; gap: 3px; position: absolute; z-index: 4; right: 15px; bottom: calc(232px + env(safe-area-inset-bottom)); padding: 5px 4px; border-radius: 9px; font-size: 8.5px; line-height: 1; color: var(--muted);
+                 background: rgba(255,255,255,.62); font-variant-numeric: tabular-nums; direction: ltr; pointer-events: none; }
+    #wx-lgf .st { display: flex; flex-direction: column-reverse; width: 4px; height: 96px; border-radius: 3px; overflow: hidden; }
     #wx-lgf .st span { flex: 1; }
-    #wx-lgf .nm { display: flex; justify-content: space-between; margin-top: 2px; }
+    #wx-lgf .nm { display: flex; flex-direction: column-reverse; justify-content: space-between; text-align: right; }
+    #wx-lgf .nm span:last-child { font-size: 7.5px; }
     .wxp .minis { grid-template-columns: repeat(4, minmax(0,1fr)); }
   }`;
   document.head.append(css);
@@ -347,9 +351,32 @@
     bar.querySelector(".rnd").innerHTML = R.play ? PAUSE : PLAY;
     return bar;
   }
+  // the model forecast rests as the same kind of bar: day or 3-hour step on the time line, the model and the rest in the sheet
+  function fcBar() {
+    const C = S.fc;
+    const bar = h("div", { class: "wx-fl" },
+      h("div", { class: "r1" },
+        h("button", { class: "rnd", id: "wx-bplay", type: "button", "aria-label": "הפעלה", onclick: () => fcPlay(!C.play) }),
+        h("div", { class: "tt" }, h("b", { id: "wx-bttl" }, "תחזית גשם"), h("small", { id: "wx-btm" }, "טוען…")),
+        h("div", { class: "seg" }, ...[["day", "ימים"], ["3h", "3 שע׳"]].map(([v, t]) =>
+          h("button", { type: "button", "aria-pressed": String(C.mode === v), onclick: () => { C.mode = v; fcPlay(false); render(); } }, t)))),
+      h("input", { type: "range", id: "wx-bpos", min: "0", max: "0", value: "0", "aria-label": "זמן", oninput: e => { fcPlay(false); if (C.mode === "day") C.day = +e.target.value; else C.step = +e.target.value; drawFc(); } }),
+      h("div", { class: "ends" }, h("span", { id: "wx-b0" }), h("span", { id: "wx-b1" })));
+    bar.querySelector(".rnd").innerHTML = C.play ? PAUSE : PLAY;
+    return bar;
+  }
+  function fcBarSync(win) {
+    const C = S.fc, p = $("wx-bpos"); if (!p) return;
+    const day = C.mode === "day", list = day ? C.W.days : C.W.steps, shortDay = t => fullLbl(t).split(" · ")[0].replace(/\.\d\d$/, "");
+    p.max = String(list.length - 1); p.value = String(day ? C.day : C.step); p.disabled = list.length < 2;
+    $("wx-bttl").textContent = `תחזית גשם · ${C.model === "mean" ? "ממוצע" : MODELS.find(x => x[0] === C.model)[1]}`;
+    $("wx-btm").textContent = day ? (win.d === "all" ? "סך הכול לכל השבוע" : `${win.lbl}${/^יום/.test(win.lbl) ? "" : " · " + shortDay(win.t1 - 3600e3)}`) : `${shortDay(win.t0)} · מ-${timeLbl(win.t0)} עד ${timeLbl(win.t1)}`;
+    $("wx-b0").textContent = day ? "היום" : timeLbl(list[0].t0);
+    $("wx-b1").textContent = day ? "כל השבוע" : shortDay(list[list.length - 1].t0);
+  }
   // tiny rain-rate key next to the floating bar (the full legend is in the sheet)
   const lgf = h("div", { id: "wx-lgf", class: "glass" }, h("div", { class: "st" }, ...RADAR_SCALE.map(x => h("span", { style: `background:${x[1]}` }))),
-    h("div", { class: "nm" }, ...["0.1", "2", "13", "50", "מ״מ/ש׳"].map(t => h("span", {}, t))));
+    h("div", { class: "nm" }, ...["0.1", "2", "13", "50", "מ״מ"].map(t => h("span", {}, t))));
   document.body.append(lgf);
   function syncFloat() {
     const on = S.open && S.tab === "radar", shown = panel.classList.contains("open");
@@ -510,8 +537,8 @@
   function loadRecent(g) {
     if (!recentP || Date.now() - recentAt > 20 * 60e3) {
       recentAt = Date.now();
-      recentP = cachedJSON(`${OM}?${latlonQS(g)}&hourly=precipitation&past_days=3&forecast_days=1&timeformat=unixtime&timezone=Asia%2FJerusalem`, "recent", 30 * 60e3, 45000)
-        .then(j => ({ t: j[0].hourly.time.map(x => x * 1000), v: j.map(l => l.hourly.precipitation) }))
+      recentP = HF.wxEither("recent", 2 * 3600e3, () => cachedJSON(`${OM}?${latlonQS(g)}&hourly=precipitation&past_days=3&forecast_days=1&timeformat=unixtime&timezone=Asia%2FJerusalem`, "recent", 30 * 60e3, 45000)
+        .then(j => ({ t: j[0].hourly.time.map(x => x * 1000), v: j.map(l => l.hourly.precipitation) })), s => ({ t: s.t.map(x => x * 1000), v: s.v }))
         .catch(e => { recentP = null; console.warn(e); return null; });
     }
     return recentP;
@@ -772,13 +799,14 @@
   function loadFc(g) {
     if (!fcP || Date.now() - fcAt > 60 * 60e3) {
       fcAt = Date.now();
-      fcP = cachedJSON(`${OM}?${latlonQS(g)}&hourly=precipitation&models=${MODELS.map(m => m[0]).join(",")}&forecast_days=7&timeformat=unixtime&timezone=Asia%2FJerusalem`, "fc", 2 * 3600e3, 60000)
+      // the files on wx-data first (see index.html): no quota, the same for everyone; the service itself when they are old
+      fcP = HF.wxEither("fc", 6 * 3600e3, () => cachedJSON(`${OM}?${latlonQS(g)}&hourly=precipitation&models=${MODELS.map(m => m[0]).join(",")}&forecast_days=7&timeformat=unixtime&timezone=Asia%2FJerusalem`, "fc", 2 * 3600e3, 60000)
         .then(j => {
           const t = j[0].hourly.time.map(x => x * 1000);
           const by = {};
           for (const [m] of MODELS) by[m] = j.map(l => l.hourly["precipitation_" + m]);
           return { t, by, at: Date.now() };
-        }).catch(e => { fcP = null; throw e; });
+        }), s => ({ t: s.t.map(x => x * 1000), by: Object.fromEntries(MODELS.map(([m]) => [m, s.by[m] || s.by[m + "025"] || s.by[m.replace("025", "")]])), at: s.at })).catch(e => { fcP = null; throw e; });
     }
     return fcP;
   }
@@ -812,7 +840,7 @@
     body.append(box);
     const tok = S.tok = (S.tok || 0) + 1;
     let g, F;
-    try { g = await loadGrid(); F = await loadFc(g); } catch (e) { if (tok !== S.tok) return; box.replaceChildren(h("div", { class: "warn" }, "לא הצלחתי להביא את התחזיות. בדקו את החיבור ונסו שוב.")); return; }
+    try { g = await loadGrid(); F = await loadFc(g); } catch (e) { if (tok !== S.tok) return; const bt = $("wx-btm"); if (bt) bt.textContent = "אין תחזית כרגע"; box.replaceChildren(h("div", { class: "warn" }, "לא הצלחתי להביא את התחזיות. בדקו את החיבור ונסו שוב.")); return; }
     if (tok !== S.tok || S.tab !== "fc") return;
     C.g = g; C.F = F;
     const W = fcWindows(F.t);
@@ -820,7 +848,7 @@
     box.replaceChildren();
     if (C.mode === "day") {
       if (C.day >= W.days.length) C.day = 0;
-      box.append(h("div", { class: "chips" }, ...W.days.map((w, k) => h("button", { class: "chip", type: "button", "aria-pressed": String(C.day === k), onclick: () => { C.day = k; drawFc(); box.querySelectorAll(".chips .chip").forEach((b, i) => b.setAttribute("aria-pressed", String(i === k))); } }, w.lbl))));
+      box.append(h("div", { class: "chips", id: "wx-days" }, ...W.days.map((w, k) => h("button", { class: "chip", type: "button", "aria-pressed": String(C.day === k), onclick: () => { C.day = k; drawFc(); box.querySelectorAll(".chips .chip").forEach((b, i) => b.setAttribute("aria-pressed", String(i === k))); } }, w.lbl))));
     } else {
       if (C.step >= W.steps.length) C.step = 0;
       const ctl = h("div", { class: "ctl" },
@@ -855,6 +883,8 @@
     if (leg) leg.replaceChildren(rainLegend(scale, `${modelName(C.model)} · ${C.mode === "day" ? win.lbl : "3 שעות"} (מ״מ)`));
     const tm = $("wx-ftm");
     if (tm && C.mode === "3h") { tm.replaceChildren(`${timeLbl(win.t0)}–${timeLbl(win.t1)}`, h("small", {}, fullLbl(win.t0).split(" · ")[0])); const p = $("wx-fpos"); if (p) p.value = String(C.step); }
+    fcBarSync(win);
+    if (C.mode === "day") document.querySelectorAll("#wx-days .chip").forEach((b, i) => b.setAttribute("aria-pressed", String(i === C.day)));
     const mb = $("wx-minis");
     if (mb) {
       mb.replaceChildren();
@@ -873,8 +903,8 @@
   }
   function fcPlay(on) {
     const C = S.fc; clearInterval(C.play); C.play = null;
-    const b = $("wx-fplay"); if (b) { b.innerHTML = on ? PAUSE : PLAY; b.setAttribute("aria-label", on ? "עצירה" : "הפעלה"); }
-    if (on) C.play = setInterval(() => { C.step = (C.step + 1) % C.W.steps.length; drawFc(); }, 700);
+    for (const id of S.tab === "fc" ? ["wx-fplay", "wx-bplay"] : []) { const b = $(id); if (b) { b.innerHTML = on ? PAUSE : PLAY; b.setAttribute("aria-label", on ? "עצירה" : "הפעלה"); } }
+    if (on && C.W) C.play = setInterval(() => { if (C.mode === "day") C.day = (C.day + 1) % C.W.days.length; else C.step = (C.step + 1) % C.W.steps.length; drawFc(); }, C.mode === "day" ? 1100 : 700);
   }
 
   // ---------- point: all models side by side, plus the ECMWF ensemble (51 runs) ----------
@@ -981,11 +1011,12 @@
   const ORDER = ["peek", "half", "full"];
   const phone = matchMedia("(max-width: 640px)");
   const sheet = s => { panel.dataset.sheet = s; syncFloat(); };
-  const restSheet = () => phone.matches ? (S.tab === "radar" ? "peek" : "half") : "full";   // the radar rests as the floating bar
+  const floats = () => S.tab === "radar" || S.tab === "fc";   // these two rest as a small floating bar on a phone
+  const restSheet = () => phone.matches ? (floats() ? "peek" : "half") : "full";   // the radar rests as the floating bar
   // phones: the sheet follows the finger and settles on the nearest stop; pulled below the lowest stop it hides (the layer stays)
   HF.sheetDrag(panel, { get: () => panel.dataset.sheet || "half", set: sheet, scroller: () => panel.querySelector(".tp-b"),
     dismiss: () => { minimize(); HF.syncQuick(); },
-    stops: () => { const i = HF.safeInset(); return { peek: S.tab === "radar" ? 84 : 178 + i.bottom, half: innerHeight * .46, full: innerHeight - 70 - i.top }; } });
+    stops: () => { const i = HF.safeInset(); return { peek: floats() ? 84 : 178 + i.bottom, half: innerHeight * .46, full: innerHeight - 70 - i.top }; } });
 
   function render() {
     const scrollY = panel.querySelector(".tp-b")?.scrollTop || 0;
@@ -1000,9 +1031,9 @@
     const tabs = h("div", { class: "seg tabs" }, ...TABS.map(([v, t]) =>
       h("button", { type: "button", "aria-pressed": String(S.tab === v), onclick: () => v === "flood" ? toFlood() : setTab(v) }, t)));
     const body = h("div", { class: "tp-b" });
-    panel.classList.toggle("rdr", S.tab === "radar");
+    panel.classList.toggle("rdr", floats()); panel.classList.toggle("t-fc", S.tab === "fc");
     panel.replaceChildren(h("button", { class: "grab", type: "button", "aria-label": "הגדלה / הקטנה", onclick: () => { const i = ORDER.indexOf(panel.dataset.sheet || "half"); sheet(ORDER[(i + 1) % 3]); } }),
-      ...(S.tab === "radar" ? [floatBar()] : []), head, tabs, body);
+      ...(S.tab === "radar" ? [floatBar()] : S.tab === "fc" ? [fcBar()] : []), head, tabs, body);
     syncFloat();
     if (S.tab === "radar") renderRadar(body); else if (S.tab === "hist") renderHist(body); else renderFc(body);
     if (S.tab === "radar" && S.radar.frames.length) { radarUI(); radarShow(S.radar.i); }
@@ -1013,7 +1044,7 @@
     S.tab = v; S.tok = (S.tok || 0) + 1;
     fcPlay(false);
     S.hid = false;
-    if (phone.matches) { if (v === "radar") panel.dataset.sheet = "peek"; else if (panel.dataset.sheet === "peek") panel.dataset.sheet = "half"; }
+    if (phone.matches) { if (v === "radar" || v === "fc") panel.dataset.sheet = "peek"; else if (panel.dataset.sheet === "peek") panel.dataset.sheet = "half"; }
     if (v === "radar") { hideField(); render(); radarStart(); }
     else { radarStop(); render(); }
     store.set("hf_wx_tab", v);
@@ -1052,8 +1083,25 @@
   }
   btn.addEventListener("click", () => S.open && !S.min ? close() : S.open ? restore() : open());
 
+  // is it raining in the country now? for the dot on the "מכ״ם" chip. Our own radar sums when they are fresh,
+  // otherwise what the models say about this hour (the forecast file): a hint to look, not a measurement.
+  async function rainNow() {
+    try {
+      const ix = await rdIndex();
+      if (Date.now() / 1000 - ix.updated < 50 * 60) {
+        const hr = ix.hours[ix.hours.length - 1], v = await rdFile(`h/${hr}.png`, ix.units.h, ix.updated);
+        let n = 0; for (let i = 0; i < v.length; i += 3) if (v[i] >= 0.5) n++;
+        return n / (v.length / 3) > 0.005;
+      }
+    } catch { }
+    const s = await HF.wxStatic("fc"); if (!s || Date.now() - s.at > 12 * 3600e3) return false;
+    const now = Date.now() / 1000, k = s.t.findIndex(t => t > now); if (k < 0) return false;
+    const ms = Object.values(s.by); let wet = 0;
+    for (let n = 0; n < ms[0].length; n++) { let a = 0, c = 0; for (const m of ms) { const x = m[n][k]; if (x != null) { a += x; c++; } } if (c && a / c >= 0.3) wet++; }
+    return wet / ms[0].length > 0.03;
+  }
   window.HFWeather = {
-    open, close, minimize, restore,
+    rainNow, open, close, minimize, restore,
     isOpen: () => S.open,
     get min() { return !!S.min; },
     get tab() { return S.tab; },

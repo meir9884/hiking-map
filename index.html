@@ -44,6 +44,10 @@ button { cursor: pointer; }
 .results .rn { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .results .rt { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .results .none { padding: 10px; font-size: 14px; color: var(--muted); }
+.results .rh { display: flex; justify-content: space-between; align-items: center; padding: 4px 10px 2px; font-size: 11.5px; color: var(--muted); }
+.results .rh button { width: auto; padding: 2px 4px; font-size: 11.5px; color: var(--muted); }
+.results.recent .rn { font-size: 14px; color: #374151; }
+.results.recent li:not(.rh) button { padding: 7px 10px; }
 .icon-btn { width: 44px; height: 44px; flex: none; border-radius: 50%; display: grid; place-items: center; }
 .icon-btn svg { width: 19px; height: 19px; }
 .icon-btn[aria-expanded="true"] { background: var(--ink); color: #fff; }
@@ -58,6 +62,15 @@ button { cursor: pointer; }
                 display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .quick button svg { width: 15px; height: 15px; flex: none; }
 .quick button[aria-pressed="true"] { background: #0b6bcb; border-color: #0b6bcb; color: #fff; }
+/* a colour per topic, so a glance tells what is on: basins green, radar blue, forecast orange */
+.quick button[data-q="basins"][aria-pressed="true"] { background: #2e7d4f; border-color: #2e7d4f; }
+.quick button[data-q="fc"][aria-pressed="true"] { background: #c9620a; border-color: #c9620a; }
+.quick button { position: relative; }
+.quick button.dot::after { content: ""; position: absolute; top: 4px; left: 6px; width: 8px; height: 8px; border-radius: 50%; background: #e11d48; box-shadow: 0 0 0 2px #fff; }
+.quick button.dot.soft::after { background: #f59e0b; }
+.quick button.dot.live::after { background: #0ea5e9; animation: qblink 1.6s ease-in-out infinite; }
+@keyframes qblink { 50% { opacity: .25; transform: scale(.8); } }
+@media (prefers-reduced-motion: reduce) { .quick button.dot.live::after { animation: none; } }
 body.routing .quick { display: none; }
 /* basins chip: a small menu under the bar — off / main / detailed */
 .basin-pop { position: absolute; z-index: 5; top: calc(108px + env(safe-area-inset-top)); right: 12px; width: min(300px, calc(100% - 24px)); padding: 6px; border-radius: 14px;
@@ -89,6 +102,9 @@ body.routing .basin-pop { display: none; }
 .seg button[aria-pressed="false"] .ti { opacity: .75; }
 .seg button { flex: 1; border: 0; background: none; padding: 7px 4px; border-radius: 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
 .seg button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(17, 24, 39, .12); }
+.seg.tabs button[aria-pressed="true"], #c-tabs button[aria-pressed="true"] { background: var(--topic, #0b6bcb); color: #fff; font-weight: 600; box-shadow: 0 1px 4px rgba(17, 24, 39, .2); }
+.seg.tabs button[aria-pressed="true"] .ti, #c-tabs button[aria-pressed="true"] .ti { opacity: 1; }
+.t-fc, #flood-panel { --topic: #c9620a; }
 .row { display: flex; align-items: center; justify-content: space-between; padding: 6px 0; font-size: 14px; cursor: pointer; }
 .row.off { opacity: .4; pointer-events: none; }
 .off-help { font-size: 12px; color: var(--muted); line-height: 1.5; margin-top: 8px; }
@@ -152,7 +168,7 @@ body.routing .basin-pop { display: none; }
 .wx-days .sub { grid-column: 1 / -1; font-size: 12px; color: var(--muted); margin-top: -3px; }
 .wx-days .sub b { font-weight: 600; color: var(--ink); }
 #c-watch.on { background: #0b6bcb; color: #fff; border-color: transparent; }
-.wx-sun { padding: 0 8px 8px; font-size: 12px; color: var(--muted); display: flex; gap: 14px; align-items: center; }
+.wx-sun { padding: 2px 8px 8px; font-size: 12px; color: var(--muted); display: flex; gap: 26px; align-items: center; justify-content: center; }
 .wx-sun span { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
 .wx-sun svg { width: 20px; height: 20px; flex: none; }
 /* v51: a tap on a day opens its hours: sky, temperature and how hard the rain is */
@@ -383,7 +399,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="rec"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="3.6" fill="#dc2626"/></svg>הקלטת מסלול</button>
   <button type="button" data-t="trip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17v2M17.5 17v2M4 13l1.6-4.6A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.4L20 13v4H4z"/></svg>נסיעה משותפת</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
-  <div class="ver">גרסה 57</div>
+  <div class="ver">גרסה 58</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -442,7 +458,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <div class="status" id="off-status"></div>
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
-  <div class="ver">גרסה 57</div>
+  <div class="ver">גרסה 58</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -1480,6 +1496,26 @@ const med = a => { const s = a.filter(v => v != null).sort((x, y) => x - y); if 
 const mmTxt = mm => mm < 10 ? mm.toFixed(1) : String(Math.round(mm));
 const dayName = (s, i) => i === 0 ? "היום" : i === 1 ? "מחר" : (() => { const [y, m, dd] = s.split("-").map(Number); return "יום " + DAYS[new Date(y, m - 1, dd).getDay()]; })();
 const OM = "https://api.open-meteo.com/v1/forecast";
+// Forecast files kept by a GitHub Action (tools/wx_cache.mjs, branch wx-data). Open-Meteo counts every grid point as a
+// request against a daily quota per network, so a busy Wi-Fi gets refused; these files are the same data, for everyone.
+const WXS = "https://raw.githubusercontent.com/meir9884/hiking-map/wx-data/", wxsP = {};
+const wxStatic = name => wxsP[name] ??= fetch(`${WXS}${name}.json`).then(r => r.ok ? r.json() : null).catch(() => null)
+  .then(j => { if (j) setTimeout(() => delete wxsP[name], 10 * 60e3); else delete wxsP[name]; return j; });
+// a fresh file is used as it is; an old one only if asking the service itself fails
+async function wxEither(name, freshMs, live, conv) {
+  const s = await wxStatic(name);
+  if (s && Date.now() - s.at < freshMs) return conv(s);
+  try { return await live(); } catch (e) { if (s && Date.now() - s.at < 48 * 3600e3) return conv(s); throw e; }
+}
+let wxGridP = null;
+async function wxNearest(ll) {   // the grid point of a place, or -1 outside the grid
+  const g = await (wxGridP ??= fetch("data/wxgrid.json").then(r => r.json()));
+  let best = -1, bd = 1e9;
+  g.idx.forEach((k, n) => { const la = g.lat0 + Math.floor(k / g.nx) * g.step, lo = g.lon0 + (k % g.nx) * g.step, d = (la - ll.lat) ** 2 + ((lo - ll.lng) * 0.85) ** 2; if (d < bd) { bd = d; best = n; } });
+  return bd < 0.02 ? best : -1;
+}
+// a place's forecast from the files, when the service refuses this network
+async function wxPointFile(name, ll) { try { const [s, n] = await Promise.all([wxStatic(name), wxNearest(ll)]); return s && n >= 0 && Date.now() - s.at < 48 * 3600e3 ? { s, n } : null; } catch { return null; } }
 
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
@@ -1558,7 +1594,8 @@ async function loadForecast(ll) {
   box.innerHTML = '<div class="empty">טוען תחזית…</div>';
   const url = `${OM}?latitude=${ll.lat.toFixed(3)}&longitude=${ll.lng.toFixed(3)}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset&models=${MODELS.map(m => m[0]).join(",")}&timezone=Asia%2FJerusalem&forecast_days=7`;
   let quota = false;
-  const [main, ims, up] = await Promise.all([getJSON(url, key, 3600e3).catch(e => { quota = e.status === 429; return null; }), loadIms(), upstreamRain(ll)]);
+  const fromFile = async e => { quota = e.status === 429; const f = await wxPointFile("card", ll); return f ? { t: f.s.at, j: { daily: f.s.pts[f.n] }, stale: Date.now() - f.s.at > 6 * 3600e3 } : null; };
+  const [main, ims, up] = await Promise.all([getJSON(url, key, 3600e3).catch(fromFile), loadIms(), upstreamRain(ll)]);
   if (req !== wxReq) return;
   if (!main) { box.innerHTML = `<div class="empty">${quota ? "שירות התחזית (Open-Meteo) הגיע למכסת הבקשות היומית מהרשת הזו. הוא חוזר לעבוד מחר, ובינתיים הוא עובד ברשת אחרת, למשל סלולרית." : "אין חיבור לרשת ואין תחזית שמורה לנקודה הזו."}</div>`; return; }
   const imsFresh = ims && (!ims.ts || Date.now() / 1000 - ims.ts < 30 * 3600) ? ims : null;   // never show an outdated IMS forecast
@@ -1581,7 +1618,10 @@ async function dayHours(li, date, ll) {
   try {   // one point, one model: a single small request, kept for an hour
     r = await getJSON(`${OM}?latitude=${ll.lat.toFixed(3)}&longitude=${ll.lng.toFixed(3)}&hourly=weather_code,temperature_2m,precipitation,is_day&timezone=Asia%2FJerusalem&forecast_days=7`,
       "hf_wxh_" + ll.lat.toFixed(2) + "," + ll.lng.toFixed(2), 3600e3);
-  } catch (e) { if (box.isConnected) box.textContent = e.status === 429 ? "שירות התחזית הגיע למכסה היומית מהרשת הזו. נסו ברשת אחרת או מחר." : "אין חיבור לרשת, אי אפשר לטעון את השעות."; return; }
+  } catch (e) {
+    const f = await wxPointFile("hours", ll);
+    if (f) { const [weather_code, temperature_2m, precipitation, is_day] = f.s.pts[f.n]; r = { j: { hourly: { time: f.s.time, weather_code, temperature_2m, precipitation, is_day } } }; }
+    else { if (box.isConnected) box.textContent = e.status === 429 ? "שירות התחזית הגיע למכסה היומית מהרשת הזו. נסו ברשת אחרת או מחר." : "אין חיבור לרשת, אי אפשר לטעון את השעות."; return; } }
   if (!box.isConnected) return;
   const H = r.j.hourly, i0 = H.time.indexOf(date + "T00:00");
   if (i0 < 0) { box.textContent = "אין פירוט שעות ליום הזה."; return; }
@@ -1589,7 +1629,7 @@ async function dayHours(li, date, ll) {
   const total = P.reduce((a, b) => a + b, 0), peak = Math.max(...P), hh = h => String(h).padStart(2, "0") + ":00";
   const sm = el("div", "hsum");
   if (wet.length) { sm.append(`${rainLv(peak)[1]} · מ-${hh(wet[0])} עד ${hh(wet[wet.length - 1] + 1)} `); sm.append(el("small", "", `· שיא ${mmTxt(peak)} מ״מ בשעה, בסך הכול ${mmTxt(total)} מ״מ`)); }
-  else sm.append("בלי גשם ביום הזה");
+
   const grid = el("div", "hrs"), slots = [], top = Math.max(3, ...Array.from({ length: 8 }, (_, s) => P[s * 3] + P[s * 3 + 1] + P[s * 3 + 2]));
   for (let s = 0; s < 8; s++) {
     const a = i0 + s * 3, mm = P[s * 3] + P[s * 3 + 1] + P[s * 3 + 2], pk = Math.max(P[s * 3], P[s * 3 + 1], P[s * 3 + 2]);
@@ -1683,16 +1723,21 @@ async function buildIndex() {
   return (index = out);
 }
 let hits = [], active = -1;
+const KIND_WORDS = {};
 async function search(q) {
   geoSeq++; clearTimeout(geoT);
   const ul = $("results"), n = norm(q);
-  if (n.length < 2) { ul.classList.remove("open"); return; }
+  if (n.length < 2) { ul.classList.remove("open"); if (!q.trim()) showRecent(); return; }
   const idx = await buildIndex();
   const strip = s => s.replace(/^(נחל|ואדי|עין|הר|wadi|nahal|ein|mount|mt) /, "");
+  // "חניון משמר" finds "חניון לילה נחל משמר": every word typed has to start a word of the name (the last one may be anywhere in a word)
+  const words = n.split(" ").filter(Boolean);
+  const wordsHit = k => { const kw = (k + " " + (KIND_WORDS[k] || "")).split(" "); return words.every((w, i) => kw.some(x => x.startsWith(w) || (w.length >= 3 && x.includes(w)) || (x.length > 3 && /^[והבלמש]/.test(x) && x.slice(1).startsWith(w)))); };
   hits = [];
   for (const o of idx) {
     let score = 0;
     for (const k of o.keys) score = Math.max(score, k === n ? 4 : k.startsWith(n) || strip(k).startsWith(n) ? 3 : k.includes(" " + n) ? 2 : k.includes(n) ? 1 : 0);
+    if (!score && words.length > 1 && o.keys.some(k => wordsHit(k + " " + norm(o.label)))) score = 0.9;
     // streams and basins first, then trails, then points of interest and parking; towns and streets come last (below)
     if (score) hits.push([score + ({ basin: 0.9, stream: 0.85, trail: 0.6, poi: 0.4, meet: 0.3, park: o.f.properties.k === "h" ? 0.25 : 0.2 })[o.t], o]);
   }
@@ -1723,10 +1768,31 @@ async function geocodeMain(q) {
     sub: x.display_name.split(",").slice(1, 3).join(",").trim(),
     f: { properties: { name: x.name || x.display_name.split(",")[0] }, geometry: { type: "Point", coordinates: [+(+x.lon).toFixed(6), +(+x.lat).toFixed(6)] } } }));
 }
-function renderHits(q, note) {
+// the last things chosen from the search, offered again when the empty box is tapped (kept on this device)
+const RECENT_N = 6;
+function rememberHit(o) {
+  const p = o.f.properties, e = { t: o.t, label: o.label, name: p.name || p.en || "" };
+  if (o.t === "geo" || o.t === "coord") { e.sub = o.sub || ""; e.c = o.f.geometry.coordinates; }
+  const l = (store.get("hf_recent") || []).filter(x => !(x.t === e.t && x.name === e.name && x.label === e.label));
+  l.unshift(e); store.set("hf_recent", l.slice(0, RECENT_N));
+}
+async function showRecent() {
+  const l = store.get("hf_recent") || []; if (!l.length) return;
+  const idx = await buildIndex();
+  if ($("q").value.trim() || document.activeElement !== $("q")) return;
+  hits = l.map(e => e.c ? { t: e.t, label: e.label, sub: e.sub, f: { properties: { name: e.name }, geometry: { type: "Point", coordinates: e.c } } }
+    : idx.find(o => o.t === e.t && o.label === e.label && (o.f.properties.name || o.f.properties.en) === e.name)).filter(Boolean);
+  if (hits.length) renderHits("", "", true);
+}
+function renderHits(q, note, recent) {
   const ul = $("results");
   active = -1;
   ul.replaceChildren();
+  ul.classList.toggle("recent", !!recent);
+  if (recent) {
+    const li = document.createElement("li"), x = document.createElement("button"); li.className = "rh"; li.append("חיפושים אחרונים");
+    x.type = "button"; x.textContent = "ניקוי"; x.addEventListener("click", () => { store.set("hf_recent", []); ul.classList.remove("open"); }); li.append(x); ul.append(li);
+  }
   if (!hits.length && !note) { const li = document.createElement("li"); li.className = "none"; li.textContent = "לא נמצאו תוצאות"; ul.append(li); }
   hits.forEach((o, i) => {
     const li = document.createElement("li"), b = document.createElement("button");
@@ -1741,6 +1807,7 @@ function renderHits(q, note) {
 }
 function choose(i) {
   const o = hits[i]; if (!o) return;
+  rememberHit(o);
   $("results").classList.remove("open"); $("q").blur();
   const g = o.f.geometry, p = o.f.properties;
   if (o.t === "coord") {   // like a long press there: pin, forecast, coordinates, navigation
@@ -1779,7 +1846,7 @@ function choose(i) {
 }
 let st = 0;
 $("q").addEventListener("input", e => { clearTimeout(st); st = setTimeout(() => search(e.target.value), 120); });
-$("q").addEventListener("focus", e => { toggleLayers(false); if (e.target.value) search(e.target.value); });
+$("q").addEventListener("focus", e => { toggleLayers(false); if (e.target.value) search(e.target.value); else showRecent(); });
 $("q").addEventListener("keydown", e => {
   const btns = [...$("results").querySelectorAll("button")];
   if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); active = (active + (e.key === "ArrowDown" ? 1 : -1) + btns.length) % btns.length; btns.forEach((b, i) => b.classList.toggle("active", i === active)); }
@@ -2008,6 +2075,12 @@ $("tools").addEventListener("click", e => {
 });
 map.on("click", () => toggleTools(false));
 // quick bar: basins, radar, forecast, flood risk — the main things, always in view
+async function quickDots() {
+  const q = k => document.querySelector(`#quick [data-q="${k}"]`);
+  try { const l = await window.HFFlood?.peek?.(); const b = q("fc"); b.classList.toggle("dot", l >= 1); b.classList.toggle("soft", l === 1); b.title = l >= 2 ? "צפוי שיטפון באחד הנחלים ב-3 הימים הקרובים" : l === 1 ? "זרימה אפשרית באחד הנחלים ב-3 הימים הקרובים" : ""; } catch { }
+  try { const r = await window.HFWeather?.rainNow?.(); const b = q("radar"); b.classList.toggle("dot", !!r); b.classList.toggle("live", !!r); b.title = r ? "יורד עכשיו גשם בארץ" : ""; } catch { }
+}
+setTimeout(quickDots, 4000); setInterval(() => { if (!document.hidden) quickDots(); }, 15 * 60e3);
 function syncQuick() {
   const wx = window.HFWeather, q = k => document.querySelector(`#quick [data-q="${k}"]`);
   q("basins").setAttribute("aria-pressed", String(!!state.basins));
@@ -2464,7 +2537,7 @@ function tilesFor(b, z0, z1) {
 }
 // everything besides map tiles that the page needs with no network: data, scripts, fonts for labels, icons
 function offlineExtras() {
-  const urls = ["./", "index.html", "planner.js?v=19", "flood.js?v=9", "weather.js?v=16", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
+  const urls = ["./", "index.html", "planner.js?v=19", "flood.js?v=10", "weather.js?v=17", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
     ...["streams", "basins_main", "basins_main_labels", "basins_sub", "basins_sub_labels", "pois", "trails", "zones", "meet", "parking", "flood"].map(n => `data/${n}.js`)];
   for (const sc of document.querySelectorAll("script[src], link[rel=stylesheet][href]")) urls.push(sc.src || sc.href);
   const st = map.getStyle(), gl = st?.glyphs;
@@ -2543,14 +2616,14 @@ map.on("move", () => { if (!matchMedia("(hover: hover)").matches) showCoords(map
 map.on("load", () => { showCoords(map.getCenter()); document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"); });
 
 // small API for the trip planner (planner.js)
-window.HF = { sheetDrag, safeInset, syncQuick, fitPad, map, store, getJSON, $, mobile, hebDate, snapMap, datePill, loadData, buildIndex, parseCoords, SYS_HE, fitTo, closeCard, toggleLayers, alertHint, wazeUrl, gmapsUrl, norm, emptyFC,
+window.HF = { wxEither, wxStatic, sheetDrag, safeInset, syncQuick, fitPad, map, store, getJSON, $, mobile, hebDate, snapMap, datePill, loadData, buildIndex, parseCoords, SYS_HE, fitTo, closeCard, toggleLayers, alertHint, wazeUrl, gmapsUrl, norm, emptyFC,
   hint(msg, ms = 3000) { const h = $("hint"); h.classList.remove("err"); h.textContent = msg; h.classList.add("show"); if (ms) setTimeout(hideHint, ms); },
   hideHint };
 }
 </script>
 <script src="planner.js?v=19"></script>
-<script src="flood.js?v=9"></script>
-<script src="weather.js?v=16"></script>
+<script src="flood.js?v=10"></script>
+<script src="weather.js?v=17"></script>
 <script>document.getElementById("wx-open")?.addEventListener("click", () => window.HFWeather?.open("radar"));</script>
 </body>
 </html>
