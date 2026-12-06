@@ -165,7 +165,12 @@ body.routing .basin-pop { display: none; }
 .fl-row { color: #b45309; font-weight: 600; }
 .fl-panel { max-height: calc(100dvh - 90px); overflow-y: auto; overscroll-behavior: contain; width: min(400px, calc(100% - 24px)); }
 /* v48: on phones the flood window has the same fixed height as the weather window, so switching tabs never jumps */
-@media (max-width: 640px) { .card.fl-panel[data-sheet] { height: 46dvh; max-height: 46dvh; top: auto; } }
+@media (max-width: 640px) {
+  .card.fl-panel[data-sheet] { height: 46dvh; max-height: none; top: auto; overflow-y: auto; transition: height .32s cubic-bezier(.2,.8,.2,1), transform .22s ease-out; }
+  .card.fl-panel[data-sheet="full"] { height: calc(100dvh - 70px - env(safe-area-inset-top)); }
+}
+/* v49: while a finger drags a sheet it follows the finger exactly; the settle animation starts on release */
+.dragging { transition: none !important; }
 .fl-panel header .kind { color: #b45309; }
 .fl-date { display: inline-block; margin-top: 6px; padding: 2px 10px; border: 1px solid #cfd8e3; border-radius: 999px; font-size: 12px; font-weight: 600; color: #0b4a8a; background: #fff; }
 .fl-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 10px; font-size: 12px; color: var(--muted); }
@@ -174,7 +179,8 @@ body.routing .basin-pop { display: none; }
 .fl-legend i.weak, .fl-list i.weak { background: repeating-linear-gradient(90deg, #f3d36b 0 3px, transparent 3px 5px); border: 1px solid #e9b308; }
 .fl-share { margin-top: 10px; }
 /* same header as the weather window (title, power, X, tabs); stays on top while the list scrolls */
-.fl-top { position: sticky; top: 0; z-index: 2; background: #fff; padding-top: 12px; }
+.fl-top { position: sticky; top: 0; z-index: 2; background: #fff; }
+@media (min-width: 641px) { .fl-top { padding-top: 0; } }
 .fl-top .tabs { margin: 0 16px 10px; }
 .fl-top .close { flex: none; }
 /* "כיבוי" next to X in the weather / flood windows: X hides the window, this takes the layer off the map */
@@ -329,7 +335,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button class="icon-btn glass" id="trip-btn" title="נסיעה משותפת" aria-label="נסיעה משותפת">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17v2M17.5 17v2M4 13l1.6-4.6A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.4L20 13v4H4z"/><circle cx="8" cy="14" r=".9" fill="currentColor"/><circle cx="16" cy="14" r=".9" fill="currentColor"/></svg>
   </button>
-  <button class="icon-btn glass" id="tools-btn" aria-expanded="false" aria-controls="tools" title="כלים: מסלול, הקלטה, נסיעה משותפת" aria-label="כלים">
+  <button class="icon-btn glass" id="tools-btn" style="display:none" aria-expanded="false" aria-controls="tools" title="כלים: מסלול, הקלטה, נסיעה משותפת" aria-label="כלים">
     <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg>
   </button>
   <button class="icon-btn glass" id="layers-btn" aria-expanded="false" aria-controls="layers" title="שכבות">
@@ -357,7 +363,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="rec"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="3.6" fill="#dc2626"/></svg>הקלטת מסלול</button>
   <button type="button" data-t="trip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17v2M17.5 17v2M4 13l1.6-4.6A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.4L20 13v4H4z"/></svg>נסיעה משותפת</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
-  <div class="ver">גרסה 48</div>
+  <div class="ver">גרסה 49</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -373,9 +379,9 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
       <button data-v="ihm" aria-pressed="false">Israel Hiking</button>
       <button data-v="otm" aria-pressed="false">טופו</button>
     </div>
-    <button id="govmap-open" class="ghost" type="button" style="margin-top:8px;width:100%">המפה הממשלתית (GovMap) במקום הזה</button>
+    <button id="govmap-open" class="ghost" type="button" style="display:none">המפה הממשלתית (GovMap) במקום הזה</button>
   </section>
-  <section>
+  <section style="display:none">   <!-- v49: basins live on the quick-bar chip only -->
     <h3>אגני ניקוז</h3>
     <div class="seg" data-key="basins">
       <button data-v="" aria-pressed="true">כבוי</button>
@@ -394,10 +400,10 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
       <span><svg viewBox="0 0 34 10"><path d="M1 5h32" stroke="#fff" stroke-width="5"/><path d="M1 5h32" stroke="#dc2626" stroke-width="2.6"/></svg>שביל מסומן</span>
     </div>
     <label class="row">חניונים ונקודות מפגש<input type="checkbox" class="sw" id="meet" checked></label>
-    <input type="checkbox" id="radar" hidden><button class="btn" id="wx-open" type="button" style="margin:4px 0 2px">מזג אוויר: מכ״ם, גשם שירד ותחזית מודלים</button>
+    <input type="checkbox" id="radar" hidden><button class="btn" id="wx-open" type="button" style="display:none">מזג אוויר: מכ״ם, גשם שירד ותחזית מודלים</button>
     <label class="row">שמורות ושטחי אש<input type="checkbox" class="sw" id="zones" checked></label>
     <label class="row">נחלים<input type="checkbox" class="sw" id="streams" checked></label>
-    <label class="row fl-row">סיכון לשיטפונות (3 ימים)<input type="checkbox" class="sw" id="flood"></label>
+    <label class="row fl-row" style="display:none">סיכון לשיטפונות (3 ימים)<input type="checkbox" class="sw" id="flood"></label>
     <label class="row">נקודות עניין<input type="checkbox" class="sw" id="pois" checked></label>
     <label class="row">רשת ישראל (ק״מ)<input type="checkbox" class="sw" id="grid" checked></label>
     <label class="row" id="row-contours">קווי גובה<input type="checkbox" class="sw" id="contours" checked></label>
@@ -416,7 +422,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <div class="status" id="off-status"></div>
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
-  <div class="ver">גרסה 48</div>
+  <div class="ver">גרסה 49</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -955,29 +961,65 @@ function closeCard() {
 // ---- mobile bottom sheet for the card ----
 const mobile = matchMedia("(max-width: 640px)");
 function setSheet(s) { const c = $("card"); c.dataset.sheet = s; if (s === "half") c.scrollTop = 0; }
+// ---- bottom sheets on phones (place card, weather, floods): the sheet follows the finger and settles on the nearest stop ----
+const safeInset = (() => {
+  const d = document.createElement("div");
+  d.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;top:0;left:0;width:0;height:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);box-sizing:content-box";
+  document.body.append(d);
+  return () => { const b = parseFloat(getComputedStyle(d).paddingBottom) || 0; return { top: d.offsetHeight - b, bottom: b }; };
+})();
+// o: prop ("height" | "maxHeight"), stops() → {name: px} from the lowest to the highest, get() / set(name), scroller() → the scrolling element, dismiss()
+function sheetDrag(panel, o) {
+  const P = o.prop || "height";
+  let y0 = 0, x0 = 0, h0 = 0, dy = 0, mine = false, decided = true, lastY = 0, lastT = 0, v = 0, from = "";
+  panel.addEventListener("touchstart", e => {
+    mine = false; decided = true;
+    if (!mobile.matches || e.touches.length !== 1 || e.target.closest("input[type=range], input[type=text], textarea, [data-nosheet]")) return;
+    const t = e.touches[0]; y0 = lastY = t.clientY; x0 = t.clientX; lastT = e.timeStamp; v = 0; dy = 0; decided = false;
+    h0 = panel.getBoundingClientRect().height; from = o.get();
+  }, { passive: true });
+  panel.addEventListener("touchmove", e => {
+    if (decided && !mine) return;
+    const t = e.touches[0]; dy = t.clientY - y0;
+    const stops = o.stops(), names = Object.keys(stops), full = o.get() === names[names.length - 1];
+    if (!decided) {
+      const dx = t.clientX - x0, st = o.scroller?.()?.scrollTop || 0;
+      // full sheet: the content scrolls, and only a pull down from its top moves the sheet. Lower stops: up grows the sheet first
+      const would = full ? (dy > 0 && st <= 0) : (dy < 0 || st <= 0);
+      if (Math.abs(dy) < 4 && Math.abs(dx) < 4) { if (would && e.cancelable) e.preventDefault(); return; }
+      decided = true; mine = would && Math.abs(dy) > Math.abs(dx);
+      if (!mine) return;
+      panel.classList.add("dragging");
+    }
+    if (e.cancelable) e.preventDefault();
+    const dt = e.timeStamp - lastT; if (dt > 0) v = .7 * ((t.clientY - lastY) / dt) + .3 * v;
+    lastY = t.clientY; lastT = e.timeStamp;
+    const min = Math.min(stops[names[0]], h0), max = stops[names[names.length - 1]], h = h0 - dy;
+    panel.style[P] = Math.min(max, Math.max(min, h)) + "px";
+    panel.style.transform = h < min ? `translateY(${min - h}px)` : "";
+  }, { passive: false });
+  const end = () => {
+    if (!mine) return; mine = false;
+    const stops = o.stops(), names = Object.keys(stops), lo = names[0], hi = names[names.length - 1];
+    const min = Math.min(stops[lo], h0), h = h0 - dy, cur = Math.min(stops[hi], Math.max(min, h));
+    void panel.offsetHeight;                      // the settle animation starts from where the finger left the sheet
+    panel.classList.remove("dragging"); panel.style.transform = "";
+    if (h < min - 70 || (h < min - 8 && v > .45)) {   // pulled below the sheet: the lowest stop hides it, a higher one shrinks to the lowest
+      panel.style[P] = ""; return from === lo ? o.dismiss() : o.set(lo);
+    }
+    let target;
+    if (Math.abs(v) > .45) {                      // a flick: the next stop in that direction
+      const up = v < 0, c = names.filter(n => up ? stops[n] > cur + 1 : stops[n] < cur - 1);
+      target = c.length ? (up ? c[0] : c[c.length - 1]) : (up ? hi : lo);
+    } else target = names.reduce((a, n) => Math.abs(stops[n] - cur) < Math.abs(stops[a] - cur) ? n : a);
+    panel.style[P] = ""; o.set(target);
+  };
+  panel.addEventListener("touchend", end); panel.addEventListener("touchcancel", end);
+}
 (() => {
   const c = $("card");
-  let y0 = 0, dy = 0, drag = false, decided = false;
-  c.addEventListener("touchstart", e => { if (!mobile.matches) return; y0 = e.touches[0].clientY; dy = 0; drag = false; decided = false; }, { passive: true });
-  c.addEventListener("touchmove", e => {
-    if (!mobile.matches) return;
-    dy = e.touches[0].clientY - y0;
-    const full = c.dataset.sheet === "full";
-    if (!decided && Math.abs(dy) > 6) {
-      decided = true;
-      if (!full && dy < 0) { setSheet("full"); return; }             // swipe up on the half sheet → full screen
-      drag = dy > 0 && (!full || c.scrollTop <= 0);                   // swipe down from the top → follow the finger
-      if (drag) c.classList.add("dragging");
-    }
-    if (drag) { e.preventDefault(); c.style.transform = `translateY(${Math.max(0, dy)}px)`; }
-    else if (!full) e.preventDefault();                               // the half sheet itself never scrolls
-  }, { passive: false });
-  c.addEventListener("touchend", () => {
-    if (!drag) return;
-    c.classList.remove("dragging"); c.style.transform = "";
-    if (dy > 80) { if (c.dataset.sheet === "full") setSheet("half"); else closeCard(); }
-    drag = false;
-  });
+  sheetDrag(c, { prop: "maxHeight", get: () => c.dataset.sheet || "half", set: setSheet, scroller: () => c, dismiss: () => closeCard(),
+    stops: () => ({ half: innerHeight * .48, full: innerHeight - 64 - safeInset().top }) });
   $("c-grab").addEventListener("click", () => setSheet(c.dataset.sheet === "full" ? "half" : "full"));
   // desktop wheel / trackpad on the half sheet: open it fully
   c.addEventListener("wheel", e => { if (mobile.matches && c.dataset.sheet === "half" && e.deltaY > 0) setSheet("full"); }, { passive: true });
@@ -2307,7 +2349,7 @@ function tilesFor(b, z0, z1) {
 }
 // everything besides map tiles that the page needs with no network: data, scripts, fonts for labels, icons
 function offlineExtras() {
-  const urls = ["./", "index.html", "planner.js?v=19", "flood.js?v=7", "weather.js?v=12", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
+  const urls = ["./", "index.html", "planner.js?v=19", "flood.js?v=8", "weather.js?v=13", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
     ...["streams", "basins_main", "basins_main_labels", "basins_sub", "basins_sub_labels", "pois", "trails", "zones", "meet", "parking", "flood"].map(n => `data/${n}.js`)];
   for (const sc of document.querySelectorAll("script[src], link[rel=stylesheet][href]")) urls.push(sc.src || sc.href);
   const st = map.getStyle(), gl = st?.glyphs;
@@ -2386,14 +2428,14 @@ map.on("move", () => { if (!matchMedia("(hover: hover)").matches) showCoords(map
 map.on("load", () => { showCoords(map.getCenter()); document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"); });
 
 // small API for the trip planner (planner.js)
-window.HF = { syncQuick, fitPad, map, store, getJSON, $, mobile, hebDate, snapMap, datePill, loadData, buildIndex, parseCoords, SYS_HE, fitTo, closeCard, toggleLayers, alertHint, wazeUrl, gmapsUrl, norm, emptyFC,
+window.HF = { sheetDrag, safeInset, syncQuick, fitPad, map, store, getJSON, $, mobile, hebDate, snapMap, datePill, loadData, buildIndex, parseCoords, SYS_HE, fitTo, closeCard, toggleLayers, alertHint, wazeUrl, gmapsUrl, norm, emptyFC,
   hint(msg, ms = 3000) { const h = $("hint"); h.classList.remove("err"); h.textContent = msg; h.classList.add("show"); if (ms) setTimeout(hideHint, ms); },
   hideHint };
 }
 </script>
 <script src="planner.js?v=19"></script>
-<script src="flood.js?v=7"></script>
-<script src="weather.js?v=12"></script>
+<script src="flood.js?v=8"></script>
+<script src="weather.js?v=13"></script>
 <script>document.getElementById("wx-open")?.addEventListener("click", () => window.HFWeather?.open("radar"));</script>
 </body>
 </html>

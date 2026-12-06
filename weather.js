@@ -908,12 +908,10 @@
   document.body.append(panel);
   const ORDER = ["peek", "half", "full"];
   const sheet = s => { panel.dataset.sheet = s; };
-  (() => {   // drag the sheet on phones
-    let y0 = 0, dy = 0, mine = false;
-    panel.addEventListener("touchstart", e => { const body = panel.querySelector(".tp-b"); y0 = e.touches[0].clientY; dy = 0; mine = !body || !body.contains(e.target) || panel.dataset.sheet !== "full" || body.scrollTop <= 0; if (e.target.closest("input[type=range]")) mine = false; }, { passive: true });
-    panel.addEventListener("touchmove", e => { if (!mine) return; dy = e.touches[0].clientY - y0; const body = panel.querySelector(".tp-b"); if (body && body.contains(e.target) && panel.dataset.sheet === "full" && dy < 0) mine = false; }, { passive: true });
-    panel.addEventListener("touchend", () => { if (!mine || Math.abs(dy) < 40) return; const i = ORDER.indexOf(panel.dataset.sheet || "half"); sheet(ORDER[Math.max(0, Math.min(2, i + (dy < 0 ? 1 : -1)))]); mine = false; });
-  })();
+  // phones: the sheet follows the finger and settles on the nearest stop; pulled below the lowest stop it hides (the layer stays)
+  HF.sheetDrag(panel, { get: () => panel.dataset.sheet || "half", set: sheet, scroller: () => panel.querySelector(".tp-b"),
+    dismiss: () => { minimize(); HF.syncQuick(); },
+    stops: () => { const i = HF.safeInset(); return { peek: 178 + i.bottom, half: innerHeight * .46, full: innerHeight - 70 - i.top }; } });
 
   function render() {
     const scrollY = panel.querySelector(".tp-b")?.scrollTop || 0;
@@ -943,7 +941,7 @@
   }
   // only one forecast layer on the map at a time: the floods tab takes the model colours off, and back
   function floodOff() { const f = document.getElementById("flood"); if (f?.checked) { f.checked = false; f.dispatchEvent(new Event("change")); } }
-  function toFlood() { close(); const f = document.getElementById("flood"); f.checked = true; f.dispatchEvent(new Event("change")); window.HF?.syncQuick?.(); }
+  function toFlood() { HF.inheritSheet = panel.dataset.sheet === "full" ? "full" : "half"; close(); const f = document.getElementById("flood"); f.checked = true; f.dispatchEvent(new Event("change")); window.HF?.syncQuick?.(); }
   function open(tab) {
     if (tab === "fc") floodOff();
     if (S.open && tab && tab !== S.tab) { setTab(tab); if (S.min) restore(); return; }   // other chip: switch the window
@@ -951,7 +949,7 @@
     window.HFFlood?.minimize?.();   // one window at a time (the flood lines stay on the map)
     S.open = true; S.min = false; panel.classList.add("open"); btn.setAttribute("aria-expanded", "true");
     if (tab) S.tab = tab; else S.tab = store.get("hf_wx_tab") || "radar";
-    sheet(matchMedia("(max-width: 640px)").matches ? "half" : "full");
+    sheet(matchMedia("(max-width: 640px)").matches ? (HF.inheritSheet || "half") : "full"); HF.inheritSheet = null;   // a tab switch keeps the height
     render();
     if (S.tab === "radar") radarStart();
   }

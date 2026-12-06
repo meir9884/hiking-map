@@ -132,7 +132,11 @@
   let panel = null;
   function ensurePanel() {
     if (panel) return panel;
-    panel = el("aside", "card glass fl-panel"); panel.id = "flood-panel"; panel.dataset.sheet = "full";
+    panel = el("aside", "card glass fl-panel"); panel.id = "flood-panel"; panel.dataset.sheet = "half";
+    // phones: drag the sheet up to see the whole list, down to shrink / hide it (the lines stay on the map)
+    window.HF?.sheetDrag?.(panel, { get: () => panel.dataset.sheet || "half", set: n => { panel.dataset.sheet = n; }, scroller: () => panel,
+      dismiss: () => { minimize(); window.HF?.syncQuick?.(); },
+      stops: () => ({ half: innerHeight * .46, full: innerHeight - 70 - window.HF.safeInset().top }) });
     document.body.append(panel);
     return panel;
   }
@@ -141,7 +145,7 @@
     const t = el("div", "seg tabs fl-tabs");
     for (const [v, txt] of [["models", "תחזית מודלים"], ["flood", "שיטפונות"]]) {
       const b = el("button", "", txt); b.type = "button"; b.setAttribute("aria-pressed", String(v === "flood"));
-      if (v === "models") b.onclick = () => { window.HFWeather?.open("fc"); window.HF?.syncQuick?.(); };
+      if (v === "models") b.onclick = () => { window.HF.inheritSheet = panel.dataset.sheet; window.HFWeather?.open("fc"); window.HF?.syncQuick?.(); };
       t.append(b);
     }
     // X = hide the window only; the risk lines stay on the map until the "תחזית" chip is tapped
@@ -153,7 +157,9 @@
     off.onclick = () => { $("flood").checked = false; $("flood").dispatchEvent(new Event("change")); window.HF?.syncQuick?.(); };
     const title = el("div", "", "תחזית"); title.style.cssText = "flex:1;font-size:19px;font-weight:700";
     const head = el("div", "tp-h"); head.append(title, off, x);
-    const top = el("div", "fl-top"); top.append(head, t);
+    const grab = el("button", "grab"); grab.type = "button"; grab.setAttribute("aria-label", "הגדלה / הקטנה");
+    grab.onclick = () => { panel.dataset.sheet = panel.dataset.sheet === "full" ? "half" : "full"; };
+    const top = el("div", "fl-top"); top.append(grab, head, t);
     return top;
   }
   function renderPanel(list) {
@@ -448,7 +454,8 @@
     closeCard(); toggleLayers(false);
     const wx = window.HFWeather; if (wx?.isOpen() && wx.tab === "fc") wx.close(); else wx?.minimize?.();   // one window / one forecast layer at a time
     if (F.mode === "hist") return renderHist();
-    ensurePanel(); panel.replaceChildren(tabs(), el("div", "empty", "מחשב סיכון לשיטפונות לפי תחזית הגשם…")); panel.classList.add("open");
+    ensurePanel(); panel.dataset.sheet = window.HF?.inheritSheet || "half"; if (window.HF) window.HF.inheritSheet = null;
+    panel.replaceChildren(tabs(), el("div", "empty", "מחשב סיכון לשיטפונות לפי תחזית הגשם…")); panel.classList.add("open");
     try {
       busy ??= compute().finally(() => { busy = null; });
       await busy;
