@@ -22,6 +22,9 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; font-family: "Heebo", system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+/* dragging a sheet down must never become the browser's pull-to-refresh (it reloaded the page on phones) */
+html, body { overscroll-behavior: none; }
+.tp, .tp-b, .card, .layers, .layers * { overscroll-behavior: contain; }
 #map { position: absolute; inset: 0; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -194,8 +197,6 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
 #govmap .gm-bar a { color: #0b6bcb; text-decoration: none; }
 #govmap .gm-bar button { border: 0; background: #f1f5f9; border-radius: 999px; width: 36px; height: 36px; font-size: 16px; cursor: pointer; }
 #govmap iframe { flex: 1; border: 0; width: 100%; }
-#mapy-logo { position: absolute; z-index: 1; left: 10px; bottom: calc(40px + env(safe-area-inset-bottom)); line-height: 0; }
-#mapy-logo[hidden] { display: none; }
 #coords { position: absolute; z-index: 1; bottom: calc(8px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); padding: 3px 10px; border-radius: 999px;
           font-size: 11px; direction: ltr; white-space: nowrap; color: #4b5563; font-variant-numeric: tabular-nums; background: rgba(255,255,255,.75); }
 .maplibregl-ctrl-group { border-radius: 12px !important; box-shadow: var(--shadow) !important; overflow: hidden; }
@@ -230,7 +231,6 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   </div>
   <iframe id="govmap-frame" title="GovMap" allow="geolocation"></iframe>
 </div>
-<a id="mapy-logo" href="https://mapy.com/" target="_blank" rel="noopener" hidden><img src="https://api.mapy.com/img/api/logo.svg" alt="Mapy.com" height="30"></a>
 
 <div class="top">
   <div class="search">
@@ -258,7 +258,6 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
       <button data-v="vector" aria-pressed="false">פשוטה</button>
       <button data-v="ihm" aria-pressed="false">Israel Hiking</button>
       <button data-v="otm" aria-pressed="false">טופו</button>
-      <button data-v="mapy" aria-pressed="false">Mapy.com</button>
     </div>
     <button id="govmap-open" class="ghost" type="button" style="margin-top:8px;width:100%">המפה הממשלתית (GovMap) במקום הזה</button>
   </section>
@@ -399,25 +398,29 @@ function dataError() {
 
 // ================= POI categories & icons =================
 const POI = {
-  spring:     { he: "מעיין",        color: "#0b84d8", draw: g => { g.moveTo(0, -5); g.bezierCurveTo(3.6, 0, 3.6, 4.6, 0, 4.6); g.bezierCurveTo(-3.6, 4.6, -3.6, 0, 0, -5); g.fill(); } },
-  waterfall:  { he: "מפל",          color: "#0b84d8", draw: g => { for (const x of [-2.6, 0, 2.6]) { g.moveTo(x, -4.5); g.lineTo(x, 4.5); } g.stroke(); } },
-  pool:       { he: "גב / בריכה",   color: "#0b84d8", draw: g => { g.moveTo(-4.5, -1); g.quadraticCurveTo(-2.2, -3, 0, -1); g.quadraticCurveTo(2.2, 1, 4.5, -1); g.moveTo(-4.5, 2.5); g.quadraticCurveTo(-2.2, .5, 0, 2.5); g.quadraticCurveTo(2.2, 4.5, 4.5, 2.5); g.stroke(); } },
-  viewpoint:  { he: "תצפית",        color: "#7c3aed", draw: g => { g.moveTo(-5, 0); g.quadraticCurveTo(0, -5, 5, 0); g.quadraticCurveTo(0, 5, -5, 0); g.stroke(); g.beginPath(); g.arc(0, 0, 1.7, 0, 7); g.fill(); } },
+  spring:     { he: "מעיין",        color: "#1769d1", draw: g => { g.moveTo(0, -5); g.bezierCurveTo(3.6, 0, 3.6, 4.6, 0, 4.6); g.bezierCurveTo(-3.6, 4.6, -3.6, 0, 0, -5); g.fill(); } },
+  waterfall:  { he: "מפל",          color: "#1769d1", draw: g => { for (const x of [-2.6, 0, 2.6]) { g.moveTo(x, -4.5); g.lineTo(x, 4.5); } g.stroke(); } },
+  pool:       { he: "גב / בריכה",   color: "#1769d1", draw: g => { g.moveTo(-4.5, -1); g.quadraticCurveTo(-2.2, -3, 0, -1); g.quadraticCurveTo(2.2, 1, 4.5, -1); g.moveTo(-4.5, 2.5); g.quadraticCurveTo(-2.2, .5, 0, 2.5); g.quadraticCurveTo(2.2, 4.5, 4.5, 2.5); g.stroke(); } },
+  viewpoint:  { he: "תצפית",        color: "#2f8f3a", draw: g => { g.moveTo(-5, 0); g.quadraticCurveTo(0, -5, 5, 0); g.quadraticCurveTo(0, 5, -5, 0); g.stroke(); g.beginPath(); g.arc(0, 0, 1.7, 0, 7); g.fill(); } },
   peak:       { he: "פסגה",         color: "#78350f", draw: g => { g.moveTo(0, -4.5); g.lineTo(4.8, 4); g.lineTo(-4.8, 4); g.closePath(); g.fill(); } },
   cave:       { he: "מערה",         color: "#57534e", draw: g => { g.moveTo(-5, 4.5); g.lineTo(-5, 0); g.arc(0, 0, 5, Math.PI, 0); g.lineTo(5, 4.5); g.closePath(); g.fill(); g.fillStyle = POI.cave.color; g.beginPath(); g.moveTo(-2, 4.5); g.lineTo(-2, 1.5); g.arc(0, 1.5, 2, Math.PI, 0); g.lineTo(2, 4.5); g.fill(); } },
-  ruins:      { he: "עתיקות",       color: "#b45309", draw: g => { g.fillRect(-5, 3, 10, 1.6); g.fillRect(-4, -2.5, 1.8, 5.5); g.fillRect(-.9, -4.5, 1.8, 7.5); g.fillRect(2.2, -1, 1.8, 4); } },
-  camp:       { he: "חניון לילה",   color: "#15803d", draw: g => { g.moveTo(0, -4.5); g.lineTo(5, 4.5); g.lineTo(-5, 4.5); g.closePath(); g.fill(); g.fillStyle = POI.camp.color; g.beginPath(); g.moveTo(0, 0); g.lineTo(1.8, 4.5); g.lineTo(-1.8, 4.5); g.fill(); } },
-  picnic:     { he: "חניון יום",     color: "#15803d", draw: g => { g.fillRect(-5, -2, 10, 1.6); g.moveTo(-3, -.5); g.lineTo(-4.5, 4.5); g.moveTo(3, -.5); g.lineTo(4.5, 4.5); g.stroke(); } },
+  ruins:      { he: "עתיקות",       color: "#8b2f1f", draw: g => { g.fillRect(-5, 3, 10, 1.6); g.fillRect(-4, -2.5, 1.8, 5.5); g.fillRect(-.9, -4.5, 1.8, 7.5); g.fillRect(2.2, -1, 1.8, 4); } },
+  camp:       { he: "חניון לילה",   color: "#1f5fc2", draw: g => { g.moveTo(0, -4.5); g.lineTo(5, 4.5); g.lineTo(-5, 4.5); g.closePath(); g.fill(); g.fillStyle = POI.camp.color; g.beginPath(); g.moveTo(0, 0); g.lineTo(1.8, 4.5); g.lineTo(-1.8, 4.5); g.fill(); } },
+  picnic:     { he: "חניון יום",     color: "#2f8f3a", draw: g => { g.fillRect(-5, -2, 10, 1.6); g.moveTo(-3, -.5); g.lineTo(-4.5, 4.5); g.moveTo(3, -.5); g.lineTo(4.5, 4.5); g.stroke(); } },
   water:      { he: "מי שתייה",     color: "#0e7490", draw: g => { g.moveTo(-4, -3); g.lineTo(2, -3); g.lineTo(2, -.5); g.moveTo(2, 1); g.lineTo(2, 4.5); g.stroke(); } },
-  attraction: { he: "אתר",          color: "#be185d", draw: g => { for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + k * 2 * Math.PI / 5, b = a + Math.PI / 5; g.lineTo(Math.cos(a) * 5, Math.sin(a) * 5); g.lineTo(Math.cos(b) * 2.1, Math.sin(b) * 2.1); } g.closePath(); g.fill(); } },
+  attraction: { he: "אתר",          color: "#b3261e", draw: g => { for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + k * 2 * Math.PI / 5, b = a + Math.PI / 5; g.lineTo(Math.cos(a) * 5, Math.sin(a) * 5); g.lineTo(Math.cos(b) * 2.1, Math.sin(b) * 2.1); } g.closePath(); g.fill(); } },
 };
 function addPoiIcons() {
   const R = 2, S = 22;
   for (const [k, c] of Object.entries(POI)) {
     const cv = document.createElement("canvas"); cv.width = cv.height = S * R;
     const g = cv.getContext("2d"); g.scale(R, R);
-    g.beginPath(); g.arc(S / 2, S / 2, S / 2 - 1.5, 0, 7); g.fillStyle = c.color; g.fill(); g.lineWidth = 1.5; g.strokeStyle = "#fff"; g.stroke();
-    g.translate(S / 2, S / 2); g.scale(1.1, 1.1); g.fillStyle = "#fff"; g.strokeStyle = "#fff"; g.lineWidth = 1.4; g.lineCap = "round"; g.beginPath(); c.draw(g);
+    if (k === "peak") {   // like a printed map: just a black triangle
+      g.beginPath(); g.moveTo(S / 2, 6); g.lineTo(S / 2 + 5.5, 15); g.lineTo(S / 2 - 5.5, 15); g.closePath(); g.fillStyle = "#1b1b1b"; g.lineWidth = 1.6; g.strokeStyle = "#fff"; g.stroke(); g.fill();
+      map.addImage("poi-" + k, g.getImageData(0, 0, S * R, S * R), { pixelRatio: R }); continue;
+    }
+    g.beginPath(); g.roundRect(2.5, 2.5, S - 5, S - 5, 4); g.fillStyle = c.color; g.fill(); g.lineWidth = 1.5; g.strokeStyle = "#fff"; g.stroke();
+    g.translate(S / 2, S / 2); g.scale(0.95, 0.95); g.fillStyle = "#fff"; g.strokeStyle = "#fff"; g.lineWidth = 1.4; g.lineCap = "round"; g.beginPath(); c.draw(g);
     map.addImage("poi-" + k, g.getImageData(0, 0, S * R, S * R), { pixelRatio: R });
   }
 }
@@ -439,6 +442,11 @@ map.on("style.load", () => {
   lab("label_city", "Noto Sans Bold", ["interpolate", ["linear"], ["zoom"], 6, 12, 9, 16, 12, 21]);
   lab("label_town", "Noto Sans Bold", ["interpolate", ["linear"], ["zoom"], 7, 11, 10, 13.5, 13, 17]);
   lab("label_village", "Noto Sans Regular", ["interpolate", ["linear"], ["zoom"], 9, 10.5, 12, 12.5, 15, 15]);
+  // cities and towns: Hebrew name, and the English name in smaller letters underneath (as tourist maps do)
+  const he = ["coalesce", ["get", "name:he"], ["get", "name"]];
+  for (const id of ["label_city_capital", "label_city", "label_town"]) if (map.getLayer(id))
+    map.setLayoutProperty(id, "text-field", ["case", ["all", ["has", "name:en"], ["!=", ["get", "name:en"], he]],
+      ["format", he, {}, "\n", {}, ["get", "name:en"], { "font-scale": 0.72 }], ["format", he, {}]]);
   // small unnamed gullies from the base map only up close
   for (const [id, z] of [["waterway_other", 12], ["waterway_line_label", 13], ["waterway_tunnel", 13]]) if (map.getLayer(id)) map.setLayerZoomRange(id, z, 24);
   // named streams are drawn (and labelled) by our own "streams" layer: drop them from the base map so they are not drawn twice
@@ -455,8 +463,8 @@ map.on("style.load", () => {
     thresholds: { 10: [100, 500], 11: [50, 250], 12: [20, 100], 13: [10, 100], 14: [10, 100], 15: [10, 50] }, elevationKey: "ele", levelKey: "level", contourLayer: "contours" })] });
   map.addLayer({ id: "contours", type: "line", source: "contour-src", "source-layer": "contours", paint: { "line-color": "rgba(110,100,80,.45)", "line-width": ["match", ["get", "level"], 1, 0.9, 0.45] } }, firstSymbol);
   map.addLayer({ id: "contour-labels", type: "symbol", source: "contour-src", "source-layer": "contours", filter: [">", ["get", "level"], 0],
-    layout: { "symbol-placement": "line", "text-size": 10.5, "text-field": ["number-format", ["get", "ele"], {}], "text-font": ["Noto Sans Regular"], "symbol-spacing": 350 },
-    paint: { "text-color": "#7a6f58", "text-halo-color": "#f5f1dc", "text-halo-width": 1.5 } }, firstSymbol);
+    layout: { "symbol-placement": "line", "text-size": 10.5, "text-field": ["number-format", ["get", "ele"], {}], "text-font": ["Noto Sans Italic"], "symbol-spacing": 350 },
+    paint: { "text-color": "#9a7444", "text-halo-color": "#f6f4ec", "text-halo-width": 1.5 } }, firstSymbol);
 
   // basins
   for (const lvl of LEVELS) {
@@ -488,16 +496,16 @@ map.on("style.load", () => {
   map.addLayer({ id: "stream-hl", type: "line", source: "streams", filter: ["==", ["get", "name"], "__none__"], layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": "#0b6bcb", "line-width": ["interpolate", ["linear"], ["zoom"], 8, 3, 14, 5] } }, firstSymbol);
   map.addLayer({ id: "streams-label", type: "symbol", source: "streams", minzoom: 9, filter: ["step", ["zoom"], [">=", ["get", "km"], 25], 10.5, [">=", ["get", "km"], 10], 12, [">=", ["get", "km"], 3], 13, true],
-    layout: { "symbol-placement": "line", "symbol-sort-key": ["-", 0, ["get", "km"]], "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": ["interpolate", ["linear"], ["zoom"], 10, 11, 14, 13], "symbol-spacing": 400, "text-max-angle": 30 },
-    paint: { "text-color": "#1f6fb8", "text-halo-color": "rgba(255,255,255,.9)", "text-halo-width": 1.6 } });
+    layout: { "symbol-placement": "line", "symbol-sort-key": ["-", 0, ["get", "km"]], "text-field": ["get", "name"], "text-font": ["Noto Sans Italic"], "text-size": ["interpolate", ["linear"], ["zoom"], 10, 11, 14, 13], "symbol-spacing": 400, "text-max-angle": 30 },
+    paint: { "text-color": "#2a6fb8", "text-halo-color": "rgba(255,255,255,.9)", "text-halo-width": 1.6 } });
 
-  // unmarked paths, like a printed hiking map: jeep tracks = brown dashes, footpaths = fine black dots
+  // unmarked paths, like a printed hiking map: jeep tracks = long grey-brown dashes, footpaths = short dark-grey dashes
   map.addLayer({ id: "paths-track", type: "line", source: "openmaptiles", "source-layer": "transportation", minzoom: 11, filter: ["==", ["get", "class"], "track"],
     layout: { "line-join": "round" },
-    paint: { "line-color": "#8a5a2b", "line-opacity": 0.85, "line-width": ["interpolate", ["linear"], ["zoom"], 11, 0.7, 14, 1.3, 16, 2.2], "line-dasharray": [4, 2] } }, firstRoad);
+    paint: { "line-color": "#8f8370", "line-opacity": 0.9, "line-width": ["interpolate", ["linear"], ["zoom"], 11, 0.7, 14, 1.3, 16, 2.2], "line-dasharray": [5, 2] } }, firstRoad);
   map.addLayer({ id: "paths-foot", type: "line", source: "openmaptiles", "source-layer": "transportation", minzoom: 12, filter: ["==", ["get", "class"], "path"],
     layout: { "line-join": "round", "line-cap": "round" },
-    paint: { "line-color": "#1f1d18", "line-opacity": 0.8, "line-width": ["interpolate", ["linear"], ["zoom"], 12, 0.8, 16, 1.6], "line-dasharray": [0.6, 2] } }, firstRoad);
+    paint: { "line-color": "#5e5a52", "line-opacity": 0.85, "line-width": ["interpolate", ["linear"], ["zoom"], 12, 0.8, 16, 1.5], "line-dasharray": [2.2, 2] } }, firstRoad);
 
   // protected areas & firing zones (OSM, unofficial)
   map.addSource("zones", { type: "geojson", data: emptyFC(), attribution: "שמורות ושטחי אש: OpenStreetMap (לא רשמי)" });
@@ -511,11 +519,12 @@ map.on("style.load", () => {
   // marked hiking trails (OSM route relations, coloured by their trail marking)
   map.addSource("trails", { type: "geojson", data: emptyFC(), promoteId: "id", attribution: "שבילים: OpenStreetMap" });
   const tw = (a, b) => ["interpolate", ["linear"], ["zoom"], 9, a, 15, b];
+  const TRAIL_COL = ["match", ["get", "cn"], "אדום", "#e0201b", "כחול", "#1d3fd6", "ירוק", "#1f9a2e", "שחור", "#2a1f33", "סגול", "#8e2fc4", "כתום", "#f07a12", "צהוב", "#e8b80c", "חום", "#8a4a16", ["get", "col"]];
   // a marked trail is a thin coloured line with a thin white edge (like the paint mark on a rock); it stays under the roads
   map.addLayer({ id: "trails-casing", type: "line", source: "trails", minzoom: 9, layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": "#fff", "line-opacity": 0.85, "line-width": tw(1.8, 4.4) } }, firstRoad);
   map.addLayer({ id: "trails-line", type: "line", source: "trails", minzoom: 9, layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": ["get", "col"], "line-width": tw(1, 2.4), "line-opacity": ["case", ["boolean", ["feature-state", "sel"], false], 1, 0.9] } }, firstRoad);
+    paint: { "line-color": TRAIL_COL, "line-width": tw(1.3, 3), "line-opacity": ["case", ["boolean", ["feature-state", "sel"], false], 1, 0.95] } }, firstRoad);
   map.addLayer({ id: "trails-int", type: "line", source: "trails", minzoom: 9, filter: ["==", ["get", "int"], 1],
     paint: { "line-color": "#f97316", "line-width": tw(1, 2.4), "line-dasharray": [2, 2] } }, firstRoad);
   map.addLayer({ id: "trails-hl", type: "line", source: "trails", filter: ["==", ["get", "id"], -1], layout: { "line-cap": "round", "line-join": "round" },
@@ -523,7 +532,7 @@ map.on("style.load", () => {
   map.addLayer({ id: "trails-hit", type: "line", source: "trails", minzoom: 9, paint: { "line-color": "#000", "line-opacity": 0, "line-width": 12 } }, firstSymbol);
   map.addLayer({ id: "trails-label", type: "symbol", source: "trails", minzoom: 12.5,
     layout: { "symbol-placement": "line", "text-field": ["coalesce", ["get", "name"], ["get", "ref"]], "text-font": ["Noto Sans Regular"], "text-size": 11, "symbol-spacing": 450, "text-max-angle": 30 },
-    paint: { "text-color": ["get", "col"], "text-halo-color": "rgba(255,255,255,.95)", "text-halo-width": 1.6 } });
+    paint: { "text-color": TRAIL_COL, "text-halo-color": "rgba(255,255,255,.95)", "text-halo-width": 1.6 } });
 
   // imported GPX + recorded track
   for (const [id, col] of [["gpx", "#ea580c"], ["track", "#dc2626"]]) {
@@ -575,14 +584,16 @@ map.on("style.load", () => {
     filter: ["step", ["zoom"],
       ["all", ["==", ["%", ["get", "rank"], 10], 0], ["in", ["get", "c"], ["literal", ["waterfall"]]]],
       11.5, ["all", ["==", ["%", ["get", "rank"], 10], 0], ["in", ["get", "c"], ["literal", ["waterfall", "spring", "viewpoint", "peak"]]], ["any", ["!=", ["get", "c"], "peak"], [">=", ["coalesce", ["get", "ele"], 0], 600]]],
-      12.5, ["all", ["==", ["%", ["get", "rank"], 10], 0], ["in", ["get", "c"], ["literal", ["waterfall", "spring", "viewpoint", "peak", "cave", "pool", "ruins", "camp"]]]],
+      12.5, ["all", ["==", ["%", ["get", "rank"], 10], 0], ["in", ["get", "c"], ["literal", ["waterfall", "spring", "viewpoint", "peak", "camp"]]]],
       13.5, ["==", ["%", ["get", "rank"], 10], 0], 14.5, true],
     layout: { "icon-image": ["concat", "poi-", ["get", "c"]], "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.75, 14, 1],
               "symbol-sort-key": ["get", "rank"], "icon-allow-overlap": false,
               "text-field": ["step", ["zoom"], "", 12.5, ["case", ["all", ["==", ["get", "c"], "peak"], ["has", "ele"]],
-                ["concat", ["coalesce", ["get", "name"], ""], "\n", ["to-string", ["round", ["get", "ele"]]], "m"], ["coalesce", ["get", "name"], ""]]], "text-font": ["Noto Sans Regular"], "text-size": 11,
+                ["format", ["coalesce", ["get", "name"], ""], {}, "\n", {}, ["to-string", ["round", ["get", "ele"]]], { "text-font": ["literal", ["Noto Sans Italic"]], "font-scale": 0.95 }],
+                ["coalesce", ["get", "name"], ""]]], "text-font": ["Noto Sans Regular"], "text-size": 11.5,
               "text-anchor": "top", "text-offset": [0, 1.1], "text-optional": true, "text-max-width": 8 },
-    paint: { "text-color": "#374151", "text-halo-color": "rgba(255,255,255,.95)", "text-halo-width": 1.5 } });
+    paint: { "text-color": "#22201c", "text-halo-color": "rgba(255,255,255,.95)", "text-halo-width": 1.6 } });
+  for (const id of ["label_village", "label_town", "label_city", "label_city_capital"]) if (map.getLayer(id)) map.moveLayer(id);
   for (const l of ["pois", "trails-hit", "meet", "parking", "plots"]) {
     map.on("mouseenter", l, () => map.getCanvas().style.cursor = "pointer");
     map.on("mouseleave", l, () => map.getCanvas().style.cursor = "");
@@ -1187,16 +1198,29 @@ const ROAD_COLORS = [
   ["building", "fill-color", "#dccaa6"], ["building", "fill-outline-color", "#c9b48c"],
   ["boundary_2", "line-color", "#8a7aa0"],
 ];
-// "טיולים": terrain first — strong relief, contours, green forests, pale towns, thinner roads
+// "טיולים": a clean tourist-map look (in the spirit of the Czech hiking maps): pale cream ground, light-green
+// forests, soft grey relief, brown contours, yellow-orange roads with darker edges, white streets, grey towns
 const LOOK = [...ROAD_COLORS,
-  ["background", "background-color", "#f3f0e2"],
-  ["park", "fill-color", "#cfe5b6"], ["park", "fill-opacity", 0.22], ["park_outline", "line-opacity", 0],
-  ["landcover_wood", "fill-color", "#a9d18b"], ["landcover_wood", "fill-opacity", 0.5], ["landcover_grass", "fill-opacity", 0.2], ["landcover_sand", "fill-opacity", 0],
-  ["landuse_residential", "fill-color", "#ead8b2"], ["landuse_residential", "fill-opacity", 0.6],
-  ["hillshade", "hillshade-exaggeration", 0.8], ["hillshade", "hillshade-shadow-color", "#3b3624"],
-  ["hillshade", "hillshade-highlight-color", "#fffff8"], ["hillshade", "hillshade-accent-color", "#4d4733"],
-  ["contours", "line-color", "rgba(150,110,60,.5)"],
-  ["streams-line", "line-color", "#4a9fe3"],
+  ["background", "background-color", "#f6f4ec"],
+  ["park", "fill-color", "#d9ebc0"], ["park", "fill-opacity", 0.35], ["park_outline", "line-opacity", 0],
+  ["landcover_wood", "fill-color", "#c3df9c"], ["landcover_wood", "fill-opacity", 0.8],
+  ["landcover_grass", "fill-color", "#e4efcc"], ["landcover_grass", "fill-opacity", 0.45], ["landcover_sand", "fill-opacity", 0],
+  ["landuse_residential", "fill-color", "#e9e5dc"], ["landuse_residential", "fill-opacity", 0.9],
+  ["building", "fill-color", "#d6cfc2"], ["building", "fill-outline-color", "#bdb3a2"],
+  ["water", "fill-color", "#a8d4f2"], ["waterway_river", "line-color", "#5ea5e0"], ["waterway_other", "line-color", "#7db7e6"],
+  ["road_motorway", "line-color", "#f29d38"], ["road_motorway_casing", "line-color", "#c46b12"], ["bridge_motorway", "line-color", "#f29d38"],
+  ["bridge_motorway_casing", "line-color", "#c46b12"], ["road_motorway_link", "line-color", "#f29d38"], ["road_motorway_link_casing", "line-color", "#c46b12"],
+  ["road_trunk_primary", "line-color", "#f6b957"], ["road_trunk_primary_casing", "line-color", "#cf8a2b"],
+  ["bridge_trunk_primary", "line-color", "#f6b957"], ["bridge_trunk_primary_casing", "line-color", "#cf8a2b"],
+  ["road_secondary_tertiary", "line-color", ["match", ["get", "class"], "secondary", "#fbd77e", "#ffffff"]],
+  ["road_secondary_tertiary_casing", "line-color", ["match", ["get", "class"], "secondary", "#d2a94e", "#bfb6a4"]],
+  ["bridge_secondary_tertiary", "line-color", "#fbd77e"], ["road_link", "line-color", "#fbd77e"], ["road_link_casing", "line-color", "#d2a94e"],
+  ["road_minor", "line-color", "#ffffff"], ["road_minor_casing", "line-color", "#c7c0b0"],
+  ["hillshade", "hillshade-exaggeration", 0.45], ["hillshade", "hillshade-shadow-color", "#6b675e"],
+  ["hillshade", "hillshade-highlight-color", "#ffffff"], ["hillshade", "hillshade-accent-color", "#6a655a"],
+  ["contours", "line-color", "rgba(168,128,74,.55)"],
+  ["streams-line", "line-color", "#4f9be0"],
+  ["trails-casing", "line-opacity", 0.6],
 ];
 // "כבישים": a clear road & town map — wider roads, solid beige towns, soft relief
 const ROADS_LOOK = [...ROAD_COLORS,
@@ -1230,9 +1254,7 @@ function applyLayers() {
   const hike = state.base !== "roads";   // the road map stays clean: no trails, dirt tracks or contours
   for (const id of ["paths-track", "paths-foot"]) setVis(id, vec && hike && $("paths").checked);
   $("row-paths").classList.toggle("off", !vec);
-  if (state.base === "mapy" && map.getLayer("hillshade") && !mapyLayer(false)) setSeg("base", "outdoor");
-  setVis("r-ihm", state.base === "ihm"); setVis("r-otm", state.base === "otm"); setVis("r-mapy", state.base === "mapy");
-  $("mapy-logo").hidden = state.base !== "mapy";
+  setVis("r-ihm", state.base === "ihm"); setVis("r-otm", state.base === "otm");
   setVis("hillshade", vec && $("hillshade").checked);
   setVis("contours", vec && hike && $("contours").checked); setVis("contour-labels", vec && hike && $("contours").checked);
   $("row-contours").classList.toggle("off", !vec); $("row-hillshade").classList.toggle("off", !vec);
@@ -1255,36 +1277,12 @@ function saveLayers() { store.set("hf_layers", { base: state.base, basins: state
 {
   const saved = store.get("hf_layers");
   if (saved) {
-    if (["outdoor", "roads", "vector", "ihm", "otm", "mapy"].includes(saved.base)) state.base = saved.base;
+    if (["outdoor", "roads", "vector", "ihm", "otm"].includes(saved.base)) state.base = saved.base;
     if (["", "main", "sub"].includes(saved.basins)) state.basins = saved.basins;
     for (const id of SWITCHES) if (typeof saved.sw?.[id] === "boolean") $(id).checked = saved.sw[id];
     for (const key of ["base", "basins"]) document.querySelectorAll(`.layers [data-key="${key}"] button`).forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === state[key])));
   }
 }
-// Mapy.com outdoor map: their own tiles through their official API, with the user's own key (kept only in this browser).
-// Their terms: show their logo and copyright, and do not store tiles (so it is not offered for offline use).
-const MAPY_KEY = "hf_mapy_key";
-let mapyErr = false;
-function mapyLayer(ask) {
-  if (map.getLayer("r-mapy")) return true;
-  let key = localStorage.getItem(MAPY_KEY) || "";
-  if (!key && ask) {
-    key = (prompt("מפת הטיולים של Mapy.com צריכה מפתח גישה (API key) חינמי.\nיוצרים אותו באתר developer.mapy.com ← Můj účet ← פרויקט חדש ← מפתח.\nהדביקו כאן את המפתח:") || "").trim();
-    if (key) localStorage.setItem(MAPY_KEY, key);
-  }
-  if (!key || !map.getLayer("hillshade")) return false;
-  const size = devicePixelRatio > 1 ? "256@2x" : "256";
-  map.addSource("r-mapy", { type: "raster", tileSize: 256, maxzoom: 18,
-    tiles: [`https://api.mapy.com/v1/maptiles/outdoor/${size}/{z}/{x}/{y}?apikey=${encodeURIComponent(key)}`],
-    attribution: '<a href="https://api.mapy.com/copyright" target="_blank" rel="noopener">© Seznam.cz a.s. a další</a>' });
-  map.addLayer({ id: "r-mapy", type: "raster", source: "r-mapy", layout: { visibility: "none" } }, "hillshade");
-  return true;
-}
-map.on("error", e => {
-  if (e.sourceId !== "r-mapy" || mapyErr) return;
-  mapyErr = true;
-  alertHint("Mapy.com לא החזירה את המפה. אם המפתח שגוי, לחצו שוב על Mapy.com כדי להחליף אותו.");
-});
 // GovMap (the government map site) through its official embedding: the same map, opened where we are now.
 // b=9 is their 1:25,000 topographic map; their zoom 0..10 is roughly our zoom 7..17.
 function govmapUrl() {
@@ -1298,13 +1296,6 @@ $("govmap-open").addEventListener("click", () => {
 });
 $("govmap-close").addEventListener("click", () => { $("govmap").hidden = true; $("govmap-frame").src = "about:blank"; });
 function setSeg(key, v) {
-  if (key === "base" && v === "mapy") {
-    // tapping it again while it is on: replace the key
-    if (state.base === "mapy" && confirm("להחליף את מפתח Mapy.com?")) {
-      localStorage.removeItem(MAPY_KEY); if (map.getLayer("r-mapy")) { map.removeLayer("r-mapy"); map.removeSource("r-mapy"); } mapyErr = false;
-    }
-    if (!mapyLayer(true)) return;
-  }
   document.querySelectorAll(`.layers [data-key="${key}"] button`).forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === v)));
   state[key] = v; applyLayers();
 }
