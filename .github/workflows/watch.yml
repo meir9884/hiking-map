@@ -1,6 +1,7 @@
 name: Stream watch
-# The Telegram bot of "the streams I follow": reads what the owner wrote to it, checks the flood estimate and the radar
-# for the watched streams, and sends a message only when something changed. See tools/watch.mjs.
+# The Telegram bot of "the streams I follow": reads what people wrote to it, checks the flood estimate and the radar
+# for the watched streams, and tells each person only about their own streams, only when something changed.
+# See tools/watch.mjs. The lists are kept encrypted in data/watch_state.enc.
 # Secrets: TG_TOKEN (from @BotFather) and TG_CHAT (the owner's chat number; the bot says it to whoever writes first).
 on:
   schedule:
@@ -24,5 +25,5 @@ jobs:
         run: |
           git config user.name "watch-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/watch.json data/watch_state.json
+          git add data/watch.json data/watch_state.enc
           git diff --cached --quiet || (git commit -m "Stream watch update" && git pull --rebase && git push)

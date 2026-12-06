@@ -1,15 +1,20 @@
-// Stream watch: a Telegram bot that tells the owner when something changes on the streams they follow.
-//   node tools/watch.mjs            (GitHub Action, every 30 minutes)
-// - the list lives in data/watch.json (the site reads it too); the owner edits it by writing to the bot:
+// Stream watch: a Telegram bot that tells each person when something changes on the streams they follow.
+//   node tools/watch.mjs            (GitHub Action)
+// - everyone has a list of their own and edits it by writing to the bot:
 //     "הוסף נחל צין" · "הסר נחל צין" · "רשימה" · "מצב"
+//   A message about a stream goes only to the people who follow it.
+// - a new person waits until the owner approves them ("אשר 12345"); the owner also has "דחה 12345" and "משתמשים".
 // - every ~3 hours: the same 3-day flood estimate the site shows (flood.js), only for the watched streams.
 //   A message goes out only when a day's level changed, the rain window moved, or the risk is gone.
 // - every run: the IMS radar sums (branch radar-data). Rain falling now on a watched catchment = a message.
-// Secrets: TG_TOKEN (from @BotFather), TG_CHAT (the owner's chat id; the bot tells it to whoever writes to it first).
+// - people, lists and what was last told live in data/watch_state.enc, encrypted (AES-256-GCM, key derived from the
+//   bot token), because the repository is public. data/watch.json holds only the bot's name, for the site's button.
+// Secrets: TG_TOKEN (from @BotFather), TG_CHAT (the owner's chat number; the bot says it to whoever writes first).
 // Test switches: WATCH_DRY=1 prints instead of sending · WATCH_FC=file.json forecast answer · WATCH_NOW=ISO time
-//                WATCH_UPDATES=file.json Telegram updates · WATCH_RADAR=0 skips the radar
+//                WATCH_UPDATES=file.json Telegram updates · WATCH_RADAR=0 skips the radar · WATCH_SAVE=1 saves in a dry run
 import fs from "node:fs";
 import zlib from "node:zlib";
+import crypto from "node:crypto";
 
 const DIR = new URL("../data/", import.meta.url);
 const readJ = (n, d) => { try { return JSON.parse(fs.readFileSync(new URL(n, DIR), "utf8")); } catch { return d; } };
@@ -21,9 +26,24 @@ const SITE = "https://meir9884.github.io/hiking-map/";
 const D = (() => { const s = fs.readFileSync(new URL("flood.js", DIR), "utf8"); return JSON.parse(s.slice(s.indexOf("]=") + 2).trim().replace(/;$/, "")); })();
 const G = readJ("wxgrid.json");
 G.pts = G.idx.map(k => [+(G.lat0 + Math.floor(k / G.nx) * G.step).toFixed(2), +(G.lon0 + (k % G.nx) * G.step).toFixed(2)]);
-const watch = readJ("watch.json", { bot: "", streams: [] });
-const state = readJ("watch_state.json", { offset: 0, fcAt: 0, s: {} });
-const before = JSON.stringify(watch.streams);
+const watch = readJ("watch.json", { bot: "" }); delete watch.streams;
+// the private part: { offset, fcAt, users: { chat: { name, ok, streams: [], s: { stream: { days, rainAt } } } } }
+const KEY = crypto.createHash("sha256").update("hf-watch:" + (TOKEN || "dry")).digest(), ENC = new URL("watch_state.enc", DIR);
+function loadState() {
+  try {
+    const b = Buffer.from(fs.readFileSync(ENC, "utf8").trim(), "base64"), d = crypto.createDecipheriv("aes-256-gcm", KEY, b.subarray(0, 12));
+    d.setAuthTag(b.subarray(12, 28)); return JSON.parse(Buffer.concat([d.update(b.subarray(28)), d.final()]).toString("utf8"));
+  } catch (e) { if (fs.existsSync(ENC)) console.log("the saved lists cannot be read (a new bot token?): starting empty"); return { offset: 0, fcAt: 0, users: {} }; }
+}
+function saveState() {
+  const iv = crypto.randomBytes(12), c = crypto.createCipheriv("aes-256-gcm", KEY, iv), body = Buffer.concat([c.update(JSON.stringify(state), "utf8"), c.final()]);
+  fs.writeFileSync(ENC, Buffer.concat([iv, c.getAuthTag(), body]).toString("base64") + "\n");
+}
+const state = loadState(); state.users ||= {};
+const state0 = JSON.stringify(state), watch0 = JSON.stringify(watch);
+if (CHAT) { state.users[CHAT] ||= { name: "", streams: [], s: {} }; state.users[CHAT].ok = true; }
+const members = () => Object.entries(state.users).filter(([, u]) => u.ok);
+const watched = () => [...new Set(members().flatMap(([, u]) => u.streams))];
 
 // ---------- the flood estimate: same rules as flood.js ----------
 const MODELS = ["ecmwf_ifs025", "icon_seamless", "gfs_seamless"], M = MODELS.length, DAYS_N = 3;
@@ -71,7 +91,7 @@ async function tg(method, body) {
 }
 async function send(text, { chat = CHAT, quiet = false } = {}) {
   out.push(text);
-  if (DRY || !TOKEN || !chat) { console.log(`--- message${quiet ? " (silent)" : ""} ---\n${text}\n`); return; }
+  if (DRY || !TOKEN || !chat) { console.log(`--- to ${chat}${quiet ? " (silent)" : ""} ---\n${text}\n`); return; }
   await tg("sendMessage", { chat_id: chat, text, disable_notification: quiet, link_preview_options: { is_disabled: true } });
 }
 
@@ -85,37 +105,61 @@ function find(q) {
   if (hits.length === 1) return { name: hits[0] };
   return hits.length ? { many: hits.sort((a, b) => a.length - b.length).slice(0, 8) } : { none: true };
 }
-const HELP = `אני עוקב בשבילך אחרי נחלים ומודיע כשמשהו משתנה.
+const HELP = `אני עוקב בשבילך אחרי נחלים ומודיע כשמשהו משתנה בתחזית השיטפונות שלהם או כשיורד עליהם גשם.
 
 הוסף נחל צין
 הסר נחל צין
-רשימה - הנחלים שבמעקב
+רשימה - הנחלים שבמעקב שלך
 מצב - התחזית של כולם עכשיו
 
-אני בודק הודעות, תחזית ומכ״ם בכל הרצה של הבדיקה האוטומטית, ועונה בהרצה הבאה.`;
-let wantStatus = false; const added = [];
+הרשימה שלך פרטית, ורק אתה מקבל עליה הודעות. אני בודק הודעות, תחזית ומכ״ם כמה פעמים ביום ועונה בבדיקה הבאה.`;
+const OWNER_HELP = `\n\nכמנהל:\nמשתמשים - מי רשום ומי מחכה לאישור\nאשר 12345 · דחה 12345`;
+const MAX_STREAMS = 30, MAX_PEOPLE = 40;
+const wantStatus = new Set(), added = new Map();   // chat → the streams added in this run
+const who = (id, u) => `${u.name || "בלי שם"} (${id})`;
 async function commands() {
   if (!TOKEN && !E.WATCH_UPDATES) return;
   if (TOKEN && !watch.bot) { const me = await tg("getMe"); if (me?.username) watch.bot = me.username; }
   const ups = E.WATCH_UPDATES ? JSON.parse(fs.readFileSync(E.WATCH_UPDATES, "utf8")) : await tg("getUpdates", { offset: state.offset || 0, timeout: 0, allowed_updates: ["message"] }) || [];
-  for (const u of ups) {
-    state.offset = Math.max(state.offset || 0, u.update_id + 1);
-    const m = u.message, text = (m?.text || "").trim(); if (!m || !text) continue;
-    const from = String(m.chat.id);
-    if (!CHAT || from !== CHAT) {   // not the owner (or the owner is not set yet): only say the chat number
-      if (m.chat.type === "private") await send(`מספר הצ׳אט שלך: ${from}\nכדי שהבוט יקשיב לך, שומרים את המספר הזה ב-GitHub כסוד בשם TG_CHAT.`, { chat: from });
+  for (const up of ups) {
+    state.offset = Math.max(state.offset || 0, up.update_id + 1);
+    const m = up.message, text = (m?.text || "").trim(); if (!m || !text || m.chat.type !== "private") continue;
+    const from = String(m.chat.id), say = t => send(t, { chat: from });
+    if (!CHAT) { await say(`מספר הצ׳אט שלך: ${from}\nכדי להפעיל את הבוט, שומרים את המספר הזה ב-GitHub כסוד בשם TG_CHAT.`); continue; }
+    let u = state.users[from];
+    if (!u?.ok) {   // not approved yet: ask the owner once, say nothing else
+      if (u?.no) continue;
+      if (!u) {
+        if (Object.keys(state.users).length >= MAX_PEOPLE) { await say("אין כרגע מקום למשתמשים חדשים."); continue; }
+        u = state.users[from] = { name: [m.from?.first_name, m.from?.last_name].filter(Boolean).join(" ").slice(0, 40), streams: [], s: {} };
+        await say("הבקשה שלך נשלחה למנהל הבוט. אודיע לך כשהיא תאושר.");
+        await send(`${who(from, u)} רוצה להצטרף לבוט המעקב.\nלאישור: אשר ${from}\nלדחייה: דחה ${from}`);
+      } else await say("הבקשה שלך עדיין מחכה לאישור.");
+      continue;
+    }
+    if (!u.name && m.from?.first_name) u.name = m.from.first_name.slice(0, 40);
+    const adm = from === CHAT && text.match(/^(אשר|דחה|משתמשים)(?:\s+(-?\d+))?$/);
+    if (adm) {
+      const [, cmd, id] = adm, t = id && state.users[id];
+      if (cmd === "משתמשים") await say(Object.entries(state.users).map(([i, x]) => `${who(i, x)}: ${x.ok ? `${x.streams.length} נחלים` : x.no ? "נדחה" : "מחכה לאישור"}`).join("\n"));
+      else if (!t || id === CHAT) await say("לא מצאתי משתמש עם המספר הזה. כתוב: משתמשים");
+      else if (cmd === "אשר") { const was = t.ok; t.ok = true; delete t.no; await say(`אישרתי את ${who(id, t)}.`); if (!was) await send(`אושרת. ${HELP}`, { chat: id }); }
+      else { t.ok = false; t.no = true; t.streams = []; t.s = {}; await say(`${who(id, t)} לא יקבל יותר הודעות, והרשימה שלו נמחקה.`); }
       continue;
     }
     const add = text.match(/^(?:\/add|הוסף|הוסיפי|תוסיף|\+)\s+(.+)/), del = text.match(/^(?:\/remove|\/del|הסר|תסיר|מחק|-)\s+(.+)/);
     if (add || del) {
       const f = find((add || del)[1]);
-      if (f.many) await send(`יש כמה נחלים כאלה. איזה מהם?\n${f.many.join("\n")}`);
-      else if (f.none) await send(`לא מצאתי נחל בשם "${(add || del)[1]}" עם תחזית שיטפונות. נחלים קטנים מאוד (אגן של פחות מ-5 קמ״ר) לא נכללים.`);
-      else if (add) { if (watch.streams.includes(f.name)) await send(`${f.name} כבר במעקב.`); else { watch.streams.push(f.name); added.push(f.name); } }
-      else { const k = watch.streams.indexOf(f.name); if (k < 0) await send(`${f.name} לא היה במעקב.`); else { watch.streams.splice(k, 1); delete state.s[f.name]; await send(`הסרתי את ${f.name} מהמעקב.`); } }
-    } else if (/^(\/list|רשימה)/.test(text)) await send(watch.streams.length ? `במעקב (${watch.streams.length}):\n${watch.streams.join("\n")}` : "אין עדיין נחלים במעקב. כתוב לי למשל: הוסף נחל צין");
-    else if (/^(\/status|מצב)/.test(text)) wantStatus = true;
-    else await send(HELP);
+      if (f.many) await say(`יש כמה נחלים כאלה. איזה מהם?\n${f.many.join("\n")}`);
+      else if (f.none) await say(`לא מצאתי נחל בשם "${(add || del)[1]}" עם תחזית שיטפונות. נחלים קטנים מאוד (אגן של פחות מ-5 קמ״ר) לא נכללים.`);
+      else if (add) {
+        if (u.streams.includes(f.name)) await say(`${f.name} כבר במעקב שלך.`);
+        else if (u.streams.length >= MAX_STREAMS) await say(`אפשר לעקוב אחרי עד ${MAX_STREAMS} נחלים. הסר אחד כדי להוסיף.`);
+        else { u.streams.push(f.name); if (!added.has(from)) added.set(from, []); added.get(from).push(f.name); }
+      } else { const k = u.streams.indexOf(f.name); if (k < 0) await say(`${f.name} לא היה במעקב שלך.`); else { u.streams.splice(k, 1); delete u.s[f.name]; await say(`הסרתי את ${f.name} מהמעקב שלך.`); } }
+    } else if (/^(\/list|רשימה)/.test(text)) await say(u.streams.length ? `במעקב שלך (${u.streams.length}):\n${u.streams.join("\n")}` : "אין עדיין נחלים במעקב שלך. כתוב לי למשל: הוסף נחל צין");
+    else if (/^(\/status|מצב)/.test(text)) wantStatus.add(from);
+    else await say(HELP + (from === CHAT ? OWNER_HELP : ""));
   }
 }
 
@@ -133,12 +177,12 @@ async function forecast(points) {
   const j = await r.json(); return Array.isArray(j) ? j : [j];
 }
 async function estimate() {
-  const reaches = watch.streams.flatMap(n => byName.get(n) || []); if (!reaches.length) return null;
+  const names = watched(), reaches = names.flatMap(n => byName.get(n) || []); if (!reaches.length) return null;
   const ws = new Map(reaches.map(r => [r, reachW(r)]));
   const points = [...new Set([...ws.values()].flatMap(m => [...m.keys()]))].sort((a, b) => a - b), at = new Map(points.map((n, k) => [n, k]));
   const fc = await forecast(points), dates = fc[0].daily.time.slice(0, DAYS_N), hours = fc[0].hourly.time;
   const res = {};
-  for (const name of watch.streams) {
+  for (const name of names) {
     const rs = byName.get(name) || []; if (!rs.length) continue;
     const per = rs.map(r => {
       const w = ws.get(r), q = [], lv = [];
@@ -188,29 +232,38 @@ const fullStatus = (name, days) => days.some(o => o.lvl > 0) ? `${name}\n${days.
 
 async function forecastStep() {
   const due = NOW - (state.fcAt || 0) >= 2.5 * 3600e3;
-  if (!watch.streams.length || !(due || added.length || wantStatus)) return;
-  let res; try { res = await estimate(); } catch (e) { console.log("forecast failed:", e.message); if (added.length) await send(`הוספתי למעקב: ${added.join(", ")}.\nהתחזית לא זמינה כרגע, אעדכן בבדיקה הבאה.`); else if (wantStatus) await send("התחזית לא זמינה כרגע. נסה שוב בעוד שעה."); return; }
-  if (!res) return;
-  state.fcAt = +NOW;
-  const alerts = [];
-  for (const [name, days] of Object.entries(res)) {
-    const old = state.s[name], isNew = !old?.days;
-    if (!isNew) {
-      const lines = [];
-      for (const o of days) {
-        const was = old.days[o.date]?.l ?? 0, ow = old.days[o.date]?.w;
-        const moved = o.lvl >= 1 && was === o.lvl && o.win && ow && Math.abs(o.win[0] - ow[0]) >= 3;
-        if (was !== o.lvl) lines.push(dayLine(o, was)); else if (moved) lines.push(dayLine(o) + `\n   (קודם: מ-${hh(ow[0])})`);
-      }
-      const hadRisk = Object.entries(old.days).some(([d, v]) => d >= today && v.l > 0), hasRisk = days.some(o => o.lvl > 0);
-      if (hadRisk && !hasRisk) alerts.push(`${name}: אין יותר סיכון לשיטפון ב-3 הימים הקרובים.`);
-      else if (lines.length) alerts.push(`${name}\n${lines.join("\n")}`);
-    }
-    state.s[name] = { ...(old || {}), days: Object.fromEntries(days.map(o => [o.date, { l: o.lvl, ...(o.win ? { w: o.win } : {}) }])) };
+  if (!watched().length || !(due || added.size || wantStatus.size)) return;
+  let res;
+  try { res = await estimate(); } catch (e) {
+    console.log("forecast failed:", e.message);
+    for (const [chat, list] of added) await send(`הוספתי למעקב שלך: ${list.join(", ")}.\nהתחזית לא זמינה כרגע, אעדכן בבדיקה הבאה.`, { chat });
+    for (const chat of wantStatus) if (!added.has(chat)) await send("התחזית לא זמינה כרגע. נסה שוב מאוחר יותר.", { chat });
+    return;
   }
-  if (added.length) await send(`הוספתי למעקב: ${added.join(", ")}.\n\n${added.filter(n => res[n]).map(n => fullStatus(n, res[n])).join("\n\n")}`);
-  if (wantStatus) await send(`המצב עכשיו:\n\n${Object.entries(res).map(([n, d]) => fullStatus(n, d)).join("\n\n")}\n\n${SITE}`);
-  else if (alerts.length) await send(`שינוי בתחזית השיטפונות:\n\n${alerts.join("\n\n")}\n\n${SITE}`, { quiet: night });
+  if (!res) return;
+  if (due) state.fcAt = +NOW;
+  for (const [chat, u] of members()) {
+    const alerts = [], mine = u.streams.filter(n => res[n]);
+    for (const name of mine) {
+      const days = res[name], old = u.s[name];
+      if (old?.days) {
+        const lines = [];
+        for (const o of days) {
+          const was = old.days[o.date]?.l ?? 0, ow = old.days[o.date]?.w;
+          const moved = o.lvl >= 1 && was === o.lvl && o.win && ow && Math.abs(o.win[0] - ow[0]) >= 3;
+          if (was !== o.lvl) lines.push(dayLine(o, was)); else if (moved) lines.push(dayLine(o) + `\n   (קודם: מ-${hh(ow[0])})`);
+        }
+        const hadRisk = Object.entries(old.days).some(([d, v]) => d >= today && v.l > 0), hasRisk = days.some(o => o.lvl > 0);
+        if (hadRisk && !hasRisk) alerts.push(`${name}: אין יותר סיכון לשיטפון ב-3 הימים הקרובים.`);
+        else if (lines.length) alerts.push(`${name}\n${lines.join("\n")}`);
+      }
+      u.s[name] = { ...(old || {}), days: Object.fromEntries(days.map(o => [o.date, { l: o.lvl, ...(o.win ? { w: o.win } : {}) }])) };
+    }
+    const fresh = added.get(chat);
+    if (fresh) await send(`הוספתי למעקב שלך: ${fresh.join(", ")}.\n\n${fresh.filter(n => res[n]).map(n => fullStatus(n, res[n])).join("\n\n")}`, { chat });
+    if (wantStatus.has(chat)) await send(mine.length ? `המצב עכשיו:\n\n${mine.map(n => fullStatus(n, res[n])).join("\n\n")}\n\n${SITE}` : "אין עדיין נחלים במעקב שלך.", { chat });
+    else if (alerts.length) await send(`שינוי בתחזית השיטפונות:\n\n${alerts.join("\n\n")}\n\n${SITE}`, { chat, quiet: night });
+  }
 }
 
 // ---------- rain falling now: the IMS radar sums ----------
@@ -222,7 +275,7 @@ function png16(buf) {   // 16-bit grayscale, rows without a filter (as tools/rad
   return { w, h, at: (x, y) => raw.readUInt16BE(y * stride + 1 + x * 2) };
 }
 async function radarStep() {
-  if (E.WATCH_RADAR === "0" || !watch.streams.length) return;
+  if (E.WATCH_RADAR === "0" || !watched().length) return;
   let ix, img;
   try {
     ix = await (await fetch(RD + "index.json")).json();
@@ -240,25 +293,32 @@ async function radarStep() {
     let s = 0, c = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { let v = 0; for (const im of img) v += im.at(x, y); s += v * ix.units.h; c++; }
     const v = c ? s / c : null; memo.set(n, v); return v;
   };
-  const hits = [];
-  for (const name of watch.streams) {
+  const rain = new Map();   // stream → its line, when it rains there now
+  for (const name of watched()) {
     const rs = byName.get(name); if (!rs?.length) continue;
-    const st = state.s[name] ||= {}; if (st.rainAt && NOW - st.rainAt < 6 * 3600e3) continue;
     const w = reachW(rs.reduce((a, b) => (b.up > a.up ? b : a)));
     let s = 0, tot = 0, peak = 0; for (const [n, a] of w) { const v = ptRain(n); if (v == null) continue; s += a * v; tot += a; if (a >= 1) peak = Math.max(peak, v); }
     const mean = tot > 0 ? s / tot : 0;
     if (E.WATCH_RADAR === "debug") console.log("radar", name, "mean", mean.toFixed(2), "peak", peak.toFixed(2), "km2", tot.toFixed(0));
-    if (mean >= 1 || peak >= 4) { st.rainAt = +NOW; hits.push(`${name}: כ-${mean < 10 ? mean.toFixed(1) : Math.round(mean)} מ״מ בממוצע על האגן, עד ${Math.round(peak)} מ״מ במוקד`); }
+    if (mean >= 1 || peak >= 4) rain.set(name, `${name}: כ-${mean < 10 ? mean.toFixed(1) : Math.round(mean)} מ״מ בממוצע על האגן, עד ${Math.round(peak)} מ״מ במוקד`);
   }
-  if (hits.length) await send(`יורד גשם עכשיו (מכ״ם, השעה-שעתיים האחרונות):\n\n${hits.join("\n")}\n\n${SITE}`);
+  for (const [chat, u] of members()) {
+    const hits = [];
+    for (const name of u.streams) {
+      const st = u.s[name] ||= {}; if (!rain.has(name) || (st.rainAt && NOW - st.rainAt < 6 * 3600e3)) continue;
+      st.rainAt = +NOW; hits.push(rain.get(name));
+    }
+    if (hits.length) await send(`יורד גשם עכשיו (מכ״ם, השעה-שעתיים האחרונות):\n\n${hits.join("\n")}\n\n${SITE}`, { chat });
+  }
 }
 
 await commands();
 await forecastStep();
 await radarStep();
-for (const n of Object.keys(state.s)) if (!watch.streams.includes(n)) delete state.s[n];
+for (const [, u] of Object.entries(state.users)) for (const n of Object.keys(u.s || {})) if (!u.streams.includes(n)) delete u.s[n];
 if (!DRY || E.WATCH_SAVE) {
-  fs.writeFileSync(new URL("watch.json", DIR), JSON.stringify(watch, null, 1) + "\n");
-  fs.writeFileSync(new URL("watch_state.json", DIR), JSON.stringify(state) + "\n");
+  // only when something changed: the encrypted file is different on every write, and every commit rebuilds the site
+  if (JSON.stringify(watch) !== watch0) fs.writeFileSync(new URL("watch.json", DIR), JSON.stringify(watch, null, 1) + "\n");
+  if (JSON.stringify(state) !== state0) saveState();
 }
-console.log(`watched: ${watch.streams.length} · messages: ${out.length}${before !== JSON.stringify(watch.streams) ? " · list changed" : ""}`);
+console.log(`people: ${members().length} · streams: ${watched().length} · messages: ${out.length}`);
