@@ -698,7 +698,7 @@ function focusBasin(feats) {
     map.addLayer({ id: "focus-glow", type: "line", source: "focus", filter: ["==", ["get", "m"], 0], layout: { "line-join": "round" }, paint: { "line-color": "#fff", "line-width": 7, "line-opacity": 0.9 } });
     map.addLayer({ id: "focus-line", type: "line", source: "focus", filter: ["==", ["get", "m"], 0], layout: { "line-join": "round" }, paint: { "line-color": "#0b4a8a", "line-width": 3 } });
   }
-  if (!feats?.length) { map.getSource("focus").setData(emptyFC()); return; }
+  if (!feats?.length) { focusBB = null; map.getSource("focus").setData(emptyFC()); return; }
   // the basin and its upstream basins share borders (identical vertices in the data): cancel every shared edge, so
   // what is left is one clean outline of the whole catchment. It becomes the hole in a world-sized mask; separate
   // holes that overlap along shared borders make the map draw stray triangles and tile-sized patches.
@@ -711,6 +711,7 @@ function focusBasin(feats) {
   for (const id of ["focus-mask", "focus-glow", "focus-line"]) map.moveLayer(id);   // always on top
   // bring the whole catchment into view
   const bb = feats.map(bboxOf).reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
+  focusBB = bb;
   const v = map.getBounds();
   if (bb[0] < v.getWest() || bb[2] > v.getEast() || bb[1] < v.getSouth() || bb[3] > v.getNorth())
     map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: innerWidth > 640 ? { top: 80, bottom: 40, left: 40, right: 380 } : { top: 80, bottom: innerHeight * 0.5, left: 24, right: 24 }, duration: 700 });
@@ -827,44 +828,108 @@ $("c-trip").addEventListener("click", () => { if (current?.ll) window.HFPlanner?
 function snapMap() {   // the WebGL canvas is only readable inside a render callback
   return new Promise(res => { map.once("render", () => { try { const c = document.createElement("canvas"), m = map.getCanvas(); c.width = m.width; c.height = m.height; c.getContext("2d").drawImage(m, 0, 0); res(c); } catch { res(null); } }); map.triggerRepaint(); });
 }
+// Hebrew date for the share picture: "יום ו׳ · ה׳ בכסלו תשפ״ז · 14:05" (a reference point for a shared forecast)
+function heNum(n) {
+  const ones = ["", "א", "ב", "ג", "ד", "ה", "ו", "ז", "ח", "ט"], tens = ["", "י", "כ", "ל", "מ", "נ", "ס", "ע", "פ", "צ"], hund = ["", "ק", "ר", "ש", "ת", "תק", "תר", "תש", "תת", "תתק"];
+  let t = hund[Math.floor(n / 100) % 10] + (n % 100 === 15 ? "טו" : n % 100 === 16 ? "טז" : tens[Math.floor(n / 10) % 10] + ones[n % 10]);
+  return t.length === 1 ? t + "׳" : t.slice(0, -1) + "״" + t.slice(-1);
+}
+function hebDate(d = new Date()) {
+  try {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("he-u-ca-hebrew", { day: "numeric", month: "long", year: "numeric" }).formatToParts(d).map(p => [p.type, p.value]));
+    const day = parseInt(parts.day, 10), year = parseInt(parts.year, 10);
+    const hm = d.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", hour12: false });
+    return `יום ${DAYS[d.getDay()]} · ${heNum(day)} ב${parts.month} ${heNum(year % 1000)} · ${hm}`;
+  } catch { return ""; }
+}
+let lastWx = null, focusBB = null;   // the forecast drawn in the card, for the share picture
+function svgImg(svg) {
+  return new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null);
+    im.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60" ')); });
+}
 async function shareImage() {
-  const W = 1080, MH = 820, PAD = 64, FONT = '"Heebo", system-ui, sans-serif';
+  const W = 1080, MH = 760, PAD = 64, FONT = '"Heebo", system-ui, sans-serif';
   await document.fonts?.ready;
   const shot = await snapMap();
-  const cur = current, zone = $("c-zone").textContent;
-  const items = (cur.list || []).slice(0, 5);
+  const cur = current, zone = $("c-zone").textContent, when = hebDate();
+  const wx = !$("p-wx").hidden && lastWx && lastWx.ll === cur.ll ? lastWx : null;
+  const items = (cur.list || []).slice(0, wx ? 4 : 6);
+  const icons = {};
+  if (wx) for (const d of wx.days) { const k = smartWx(d).i; if (!(k in icons)) icons[k] = await svgImg(WXI[k] || ""); }
   const draw = (ctx, real) => {   // one pass to measure, one to draw
-    let y = MH + 20;
-    const text = (t, size, color, weight = 400, maxW = W - 2 * PAD) => {   // y is the top of the line
-      let sz = size; ctx.font = `${weight} ${sz}px ${FONT}`;
-      while (ctx.measureText(t).width > maxW && sz > size * 0.6) { sz -= 2; ctx.font = `${weight} ${sz}px ${FONT}`; }
-      y += sz;
-      if (real) { ctx.fillStyle = color; ctx.fillText(t, W - PAD, y); }
-      y += sz * 0.4;
+    let y = MH + 24;
+    const setF = (sz, w) => ctx.font = `${w} ${sz}px ${FONT}`;
+    const R = W - PAD;
+    const line = (t, size, color, weight = 400, maxW = W - 2 * PAD) => {   // one line, shrunk to fit; y = top of the line
+      let sz = size; setF(sz, weight);
+      while (ctx.measureText(t).width > maxW && sz > size * 0.6) setF(sz -= 2, weight);
+      y += sz; if (real) { ctx.fillStyle = color; ctx.fillText(t, R, y); } y += sz * 0.42;
+    };
+    const wrap = (t, size, color, weight = 400, maxW = W - 2 * PAD) => {   // several lines
+      setF(size, weight); const words = t.split(" "); let cur2 = "";
+      for (const w of words) { const tryT = cur2 ? cur2 + " " + w : w; if (ctx.measureText(tryT).width > maxW && cur2) { y += size; if (real) { ctx.fillStyle = color; ctx.fillText(cur2, R, y); } y += size * 0.35; cur2 = w; } else cur2 = tryT; }
+      if (cur2) { y += size; if (real) { ctx.fillStyle = color; ctx.fillText(cur2, R, y); } y += size * 0.35; }
     };
     ctx.direction = "rtl"; ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
-    text(cur.kind, 34, "#0b6bcb", 700);
-    text(cur.name, 68, "#1d1d1f", 800);
-    if (cur.en) text(cur.en, 32, "#6b6b70", 400);
-    if (cur.meta) { y += 6; text(cur.meta, 36, "#33333a", 500); }
+    // header: kind on the right, Hebrew date on the left
+    setF(30, 700); y += 30;
+    if (real) { ctx.fillStyle = "#0b6bcb"; ctx.fillText(cur.kind, R, y); if (when) { setF(26, 500); ctx.fillStyle = "#6b6b70"; ctx.textAlign = "left"; ctx.fillText(when, PAD, y); ctx.textAlign = "right"; } }
+    y += 18;
+    line(cur.name, 66, "#1d1d1f", 800);
+    if (cur.en) line(cur.en, 30, "#6b6b70", 400);
+    if (cur.meta) { y += 4; line(cur.meta, 34, "#33333a", 500); }
+    if (zone) { y += 12; wrap(zone, 28, zone.includes("צבאי") ? "#b3261e" : "#2f6b3a", 500); }
     if (items.length) {
-      y += 22; text("הנחלים הארוכים באגן", 30, "#6b6b70", 600); y += 34;
+      y += 26; line("הנחלים הארוכים באגן", 28, "#6b6b70", 600); y += 30;
       for (const [n, km] of items) {
         if (real) {
-          ctx.font = `500 34px ${FONT}`; ctx.fillStyle = "#1d1d1f"; ctx.textAlign = "right"; ctx.fillText(n, W - PAD - 30, y);
-          ctx.fillStyle = "#4f9be0"; ctx.beginPath(); ctx.arc(W - PAD - 9, y - 11, 7, 0, 7); ctx.fill();
-          ctx.font = `400 32px ${FONT}`; ctx.fillStyle = "#6b6b70"; ctx.textAlign = "left"; ctx.fillText((km < 10 ? km.toFixed(1) : Math.round(km)) + " ק״מ", PAD, y); ctx.textAlign = "right";
+          setF(32, 500); ctx.fillStyle = "#1d1d1f"; ctx.fillText(n, R - 30, y);
+          ctx.fillStyle = "#4f9be0"; ctx.beginPath(); ctx.arc(R - 9, y - 11, 7, 0, 7); ctx.fill();
+          setF(30, 400); ctx.fillStyle = "#6b6b70"; ctx.textAlign = "left"; ctx.fillText((km < 10 ? km.toFixed(1) : Math.round(km)) + " ק״מ", PAD, y); ctx.textAlign = "right";
         }
-        y += 52;
+        y += 48;
       }
-      y -= 34;
+      y -= 30;
     }
-    if (zone) { y += 18; text(zone.length > 70 ? zone.slice(0, zone.indexOf(".") + 1 || 70) : zone, 30, "#b3261e", 500); }
+    if (wx) {
+      y += 34;
+      if (real) { ctx.strokeStyle = "#e6e3da"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(PAD, y); ctx.lineTo(R, y); ctx.stroke(); }
+      y += 14; line("תחזית ל-7 ימים", 30, "#1d1d1f", 700);
+      const d0 = wx.days[0];
+      if (d0.sunrise && d0.sunset) line(`זריחה ${d0.sunrise.slice(11, 16)} · שקיעה ${d0.sunset.slice(11, 16)} · רוח עד ${Math.round(d0.wind)} קמ״ש`, 26, "#6b6b70", 400);
+      for (const al of wx.alerts) {   // measure, tint the box, then write the text on it
+        y += 8; const top = y; wrap(al, 26, "", 500, W - 2 * PAD - 40); const h = y - top;
+        if (real) { y = top; ctx.fillStyle = "rgba(245,158,11,.16)"; ctx.fillRect(PAD, top - 4, W - 2 * PAD, h + 14); ctx.fillStyle = "#f59e0b"; ctx.fillRect(R - 6, top - 4, 6, h + 14);
+          const saveR = R; void saveR; ctx.save(); ctx.translate(-24, 0); wrap(al, 26, "#9a4a05", 500, W - 2 * PAD - 40); ctx.restore(); }
+        y += 10;
+      }
+      y += 10;
+      wx.days.forEach((d, i) => {
+        const rowH = 66, mid = y + rowH / 2, w = smartWx(d);
+        if (real) {
+          if (i % 2 === 0) { ctx.fillStyle = "rgba(0,0,0,.025)"; ctx.fillRect(PAD - 10, y, W - 2 * PAD + 20, rowH); }
+          setF(30, i === 0 ? 700 : 500); ctx.fillStyle = "#1d1d1f"; ctx.fillText(dayName(d.t, i), R, mid + 10);
+          const im = icons[w.i]; if (im) ctx.drawImage(im, R - 210, mid - 26, 52, 52);
+          setF(26, 400); ctx.fillStyle = "#55555c"; let wt = w.t; while (ctx.measureText(wt).width > 300 && wt.length > 4) wt = wt.slice(0, -2); ctx.fillText(wt === w.t ? wt : wt + "…", R - 236, mid + 9);
+          ctx.textAlign = "left";
+          setF(30, 700); ctx.fillStyle = "#1d1d1f"; const tmax = Math.round(d.tmax) + "°"; ctx.fillText(tmax, PAD + 250, mid + 10);
+          setF(26, 400); ctx.fillStyle = "#8a8a90"; ctx.fillText(Math.round(d.tmin) + "°", PAD + 250 + ctx.measureText(tmax).width + 30, mid + 9);
+          setF(26, 600); ctx.fillStyle = d.chance >= 60 ? "#0b5cad" : "#4f9be0";
+          if (d.chance >= 5) {
+            ctx.direction = "ltr"; ctx.fillText(d.chance + "%", PAD, mid + 9); const cw = ctx.measureText(d.chance + "% ").width; ctx.direction = "rtl";
+            if (d.mm >= 0.3) { setF(24, 400); ctx.fillText(mmTxt(d.mm) + " מ״מ", PAD + cw + 4, mid + 9); }
+          }
+          ctx.textAlign = "right";
+        }
+        y += rowH;
+      });
+      y += 10; line("משולב מ-5 מודלים (Open-Meteo) והשירות המטאורולוגי. בדקו התרעות רשמיות לפני יציאה.", 22, "#8a8a90", 400);
+    }
     y += 40;
     if (real) {
-      ctx.strokeStyle = "#e6e3da"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(PAD, y - 34); ctx.lineTo(W - PAD, y - 34); ctx.stroke();
-      ctx.font = `700 28px ${FONT}`; ctx.fillStyle = "#1d1d1f"; ctx.fillText("מפת שטח ואגני ניקוז", W - PAD, y + 4);
-      ctx.font = `400 26px ${FONT}`; ctx.fillStyle = "#6b6b70"; ctx.textAlign = "left"; ctx.direction = "ltr"; ctx.fillText("meir9884.github.io/hiking-map", PAD, y + 4);
+      ctx.strokeStyle = "#e6e3da"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(PAD, y - 34); ctx.lineTo(R, y - 34); ctx.stroke();
+      setF(28, 700); ctx.fillStyle = "#1d1d1f"; ctx.fillText("מפת שטח ואגני ניקוז", R, y + 4);
+      setF(26, 400); ctx.fillStyle = "#6b6b70"; ctx.textAlign = "left"; ctx.direction = "ltr"; ctx.fillText("meir9884.github.io/hiking-map", PAD, y + 4);
     }
     return y + 50;
   };
@@ -872,8 +937,17 @@ async function shareImage() {
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const ctx = c.getContext("2d");
   ctx.fillStyle = "#fbfaf6"; ctx.fillRect(0, 0, W, H);
-  if (shot) {   // crop the middle of the map to the picture's frame
-    const a = W / MH, sw = Math.min(shot.width, shot.height * a), sh = sw / a, sx = (shot.width - sw) / 2, sy = (shot.height - sh) / 2;
+  if (shot) {   // crop what the user sees (the map not covered by the card), widened to hold the whole selection
+    const a = W / MH, mc = map.getCanvas(), k0 = shot.width / mc.clientWidth, cr = $("card").getBoundingClientRect(), mr = mc.getBoundingClientRect();
+    let vx0 = 0, vy0 = 0, vx1 = mc.clientWidth, vy1 = mc.clientHeight;
+    if ($("card").classList.contains("open")) { if (mobile.matches) vy1 = Math.max(vy1 * 0.35, cr.top - mr.top); else vx1 = Math.max(vx1 * 0.4, cr.left - mr.left); }
+    let cx = (vx0 + vx1) / 2, cy = (vy0 + vy1) / 2, fw = vx1 - vx0, fh = vy1 - vy0;
+    if (focusBB) {   // the selected basin's box, with a margin
+      const p0 = map.project([focusBB[0], focusBB[3]]), p1 = map.project([focusBB[2], focusBB[1]]);
+      cx = (p0.x + p1.x) / 2; cy = (p0.y + p1.y) / 2; fw = Math.max(fw * 0.6, (p1.x - p0.x) * 1.15); fh = Math.max(fh * 0.6, (p1.y - p0.y) * 1.15);
+    } else if (cur.ll) { const p = map.project(cur.ll); if (p.x > vx0 && p.x < vx1 && p.y > vy0 && p.y < vy1) { cx = p.x; cy = p.y; } }
+    let sw = Math.max(fw, fh * a) * k0; sw = Math.min(sw, shot.width, shot.height * a); const sh = sw / a;
+    const sx = Math.min(Math.max(0, cx * k0 - sw / 2), shot.width - sw), sy = Math.min(Math.max(0, cy * k0 - sh / 2), shot.height - sh);
     ctx.drawImage(shot, sx, sy, sw, sh, 0, 0, W, MH);
     if (cur.nav && cur.ll) {   // a pin on the spot
       const k = shot.width / map.getCanvas().clientWidth, p = map.project(cur.ll), x = (p.x * k - sx) * W / sw, y = (p.y * k - sy) * MH / sh;
@@ -892,8 +966,13 @@ async function shareImage() {
 function shareText() {
   const cur = current; if (!cur) return "";
   const lines = [`${cur.kind}: ${cur.name}`];
+  const when = hebDate(); if (when) lines.push(when);
   if (cur.meta) lines.push(cur.meta);
   if (cur.nav && cur.ll) { const [x, y] = toITM.forward([cur.ll.lng, cur.ll.lat]); lines.push(`ITM ${Math.round(x)} / ${Math.round(y)} · ${cur.ll.lat.toFixed(5)}, ${cur.ll.lng.toFixed(5)}`, `Waze: ${wazeUrl(cur.ll)}`); }
+  if (!$("p-wx").hidden && lastWx && lastWx.ll === cur.ll) {
+    const d = lastWx.days[0], w = smartWx(d);
+    lines.push(`היום: ${w.t}, ${Math.round(d.tmax)}°/${Math.round(d.tmin)}°${d.chance >= 5 ? `, גשם ${d.chance}%` : ""}`, ...lastWx.alerts);
+  }
   return lines.join("\n");
 }
 $("c-share").addEventListener("click", async e => {
@@ -1185,6 +1264,7 @@ function renderForecast(days, meta, imsLoc, ims, up) {
   src.append(". ");
   const a2 = el("a", "", "מפות ותחזיות רשמיות ↗"); a2.href = "https://ims.gov.il/he"; a2.target = "_blank"; a2.rel = "noopener"; src.append(a2);
   box.append(src);
+  lastWx = { ll: current?.ll, days, alerts: [...box.querySelectorAll(".wx-alert")].map(e => e.textContent) };
 }
 
 // ================= search (Hebrew + English) =================
