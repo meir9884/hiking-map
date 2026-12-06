@@ -167,13 +167,30 @@ for (const s of [...S].sort((a, b) => b.km - a.km)) {
       if (!mark[c]) mark[c] = s.id;
     }
   }
-  let o = -1, ov = -1;
-  for (const c of s.cells) if (acc[c] > ov) { ov = acc[c]; o = c; }
+  // outlet = the biggest-flow cell that the stream's own cells really drain through. The plain maximum is not enough:
+  // one cell of נחל תמר snapped onto the neighbouring, bigger נחל פרס channel and handed it that whole basin (its own
+  // valley was left without a basin, and נחל תחמס appeared inside "אגן נחל תמר").
+  let o = -1, ov = -1, top = 0;
+  if (s.cells.length) {
+    const own = new Map(s.cells.map(c => [c, 0]));
+    for (const c of own.keys()) if (acc[c] > top) top = acc[c];
+    for (const c0 of own.keys()) {
+      let c = c0, steps = 0;
+      while (c >= 0 && acc[c] <= top && steps++ < 30000) { if (own.has(c)) own.set(c, own.get(c) + 1); c = rec[c]; }
+    }
+    const need = 2;   // a cell that only itself drains through is a mis-snap, not the stream's channel
+    for (const [c, n] of own) if (n >= need && acc[c] > ov) { ov = acc[c]; o = c; }
+    if (o < 0) for (const c of own.keys()) if (acc[c] > ov) { ov = acc[c]; o = c; }      // very short lines: as before
+    // cells on a bigger channel than the outlet are not this stream's: give them back
+    const keep = s.cells.filter(c => acc[c] <= ov);
+    for (const c of s.cells) if (acc[c] > ov && mark[c] === s.id) mark[c] = 0;
+    s.cells = keep;
+  }
   s.outlet = o; s.upKm2 = ov;
   // a named stretch of a bigger valley (a canyon section like "גיא בהק" inside Nahal Tze'elim) starts on an already big
   // channel; a real stream starts near its head. A stretch gets no basin of its own, the valley's stream keeps it.
   const sorted = s.cells.map(c => acc[c]).sort((a, b) => a - b), head = sorted[Math.floor(sorted.length * 0.25)] ?? 0;   // robust "head" flow
-  if (s.cells.length && head > 20 && head > 0.5 * ov) { s.outlet = -1; s.stretch = true; for (const c of s.cells) if (mark[c] === s.id) mark[c] = 0; }
+  if (s.cells.length && head > 20 && head > 0.5 * top) { s.outlet = -1; s.stretch = true; for (const c of s.cells) if (mark[c] === s.id) mark[c] = 0; }
 }
 log("streams snapped", S.length);
 

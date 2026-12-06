@@ -382,7 +382,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="rec"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="3.6" fill="#dc2626"/></svg>הקלטת מסלול</button>
   <button type="button" data-t="trip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17v2M17.5 17v2M4 13l1.6-4.6A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.4L20 13v4H4z"/></svg>נסיעה משותפת</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
-  <div class="ver">גרסה 53</div>
+  <div class="ver">גרסה 54</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -441,7 +441,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <div class="status" id="off-status"></div>
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
-  <div class="ver">גרסה 53</div>
+  <div class="ver">גרסה 54</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -1134,11 +1134,27 @@ async function shareImage() {
   if (pointSel) {
     const v = vis(), p = map.project(cur0.ll), mc = map.getCanvas();
     const tx = (v.x0 + v.x1) / 2, ty = (v.y0 + v.y1) / 2;
-    if (Math.hypot(p.x - tx, p.y - ty) > 4) { back = map.getCenter(); map.jumpTo({ center: map.unproject([mc.clientWidth / 2 + p.x - tx, mc.clientHeight / 2 + p.y - ty]) }); }
+    if (Math.hypot(p.x - tx, p.y - ty) > 4) { back = { center: map.getCenter(), zoom: map.getZoom() }; map.jumpTo({ center: map.unproject([mc.clientWidth / 2 + p.x - tx, mc.clientHeight / 2 + p.y - ty]) }); }
+  }
+  // a stream or a trail: frame the whole line for a moment, so the picture shows all of it in the middle (v54)
+  let selBB = null, boxShot = null;
+  if (!pointSel && !focusBB && cur0) {
+    try {
+      const feats = cur0.kind === "נחל" ? (await loadData("streams")).features.filter(x => x.properties.name === cur0.name)
+        : trailSel >= 0 ? (await loadData("trails")).features.filter(x => x.properties.id === trailSel) : [];
+      if (feats.length) selBB = feats.map(bboxOf).reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
+    } catch { }
+  }
+  if (selBB) {
+    const mc = map.getCanvas(), m = 44, band = Math.max(0, (mc.clientHeight - mc.clientWidth * MH / W) / 2);   // the picture is wider than a phone screen
+    back = { center: map.getCenter(), zoom: map.getZoom() };
+    map.fitBounds([[selBB[0], selBB[1]], [selBB[2], selBB[3]]], { duration: 0, maxZoom: 14.5, padding: { top: band + m, bottom: band + m, left: m, right: m } });
+    await new Promise(r => { const t = setTimeout(r, 3000); map.once("idle", () => { clearTimeout(t); r(); }); });   // let the tiles of the new view load
   }
   const shot = await snapMap();
   const pShot = cur0?.ll ? map.project(cur0.ll) : null;   // where the place is in the picture
-  if (back) map.jumpTo({ center: back });
+  if (selBB) boxShot = [map.project([selBB[0], selBB[3]]), map.project([selBB[2], selBB[1]])];
+  if (back) map.jumpTo(back);
   const cur = current, zone = $("c-zone").textContent, when = hebDate();
   const wx = !$("p-wx").hidden && lastWx && lastWx.ll === cur.ll ? lastWx : null;
   const items = (cur.list || []).slice(0, wx ? 4 : 6);
@@ -1232,6 +1248,10 @@ async function shareImage() {
     let { x0: vx0, y0: vy0, x1: vx1, y1: vy1 } = vis();
     let cx = (vx0 + vx1) / 2, cy = (vy0 + vy1) / 2, fw = vx1 - vx0, fh = vy1 - vy0;
     if (pointSel) { cx = (vx0 + vx1) / 2; cy = (vy0 + vy1) / 2; }   // the place is already in the middle (moved above)
+    else if (boxShot) {   // the selected stream / trail, framed above
+      const [p0, p1] = boxShot;
+      cx = (p0.x + p1.x) / 2; cy = (p0.y + p1.y) / 2; fw = Math.max(160, (p1.x - p0.x) * 1.2); fh = Math.max(160 / a, (p1.y - p0.y) * 1.2);
+    }
     else if (focusBB) {   // the selected basin's box, with a margin
       const p0 = map.project([focusBB[0], focusBB[3]]), p1 = map.project([focusBB[2], focusBB[1]]);
       cx = (p0.x + p1.x) / 2; cy = (p0.y + p1.y) / 2; fw = Math.max(fw * 0.6, (p1.x - p0.x) * 1.15); fh = Math.max(fh * 0.6, (p1.y - p0.y) * 1.15);
