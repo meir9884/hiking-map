@@ -670,6 +670,26 @@ function setHover(lvl, id) {
   if (hovered) map.setFeatureState({ source: "b-" + lvl, id }, { hover: true });
 }
 // a chosen basin (with everything that drains into it) stays sharp; the rest of the map fades far back
+function unionRings(feats) {
+  const key = p => p[0] + "," + p[1], edges = new Map();
+  for (const f of feats) {
+    const g = f.geometry, polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
+    for (const poly of polys) for (const r of poly) for (let i = 0; i < r.length - 1; i++) {
+      const a = key(r[i]), b = key(r[i + 1]); if (a === b) continue;
+      if (edges.has(b + "|" + a)) edges.delete(b + "|" + a); else edges.set(a + "|" + b, [r[i], r[i + 1]]);
+    }
+  }
+  const next = new Map();
+  for (const [a, b] of edges.values()) { const k = key(a); if (!next.has(k)) next.set(k, []); next.get(k).push(b); }
+  const rings = [];
+  while (next.size) {
+    const k0 = next.keys().next().value;
+    const ring = [k0.split(",").map(Number)]; let k = k0;
+    for (let g = 0; g < 1e6; g++) { const arr = next.get(k); if (!arr) break; const b = arr.pop(); if (!arr.length) next.delete(k); ring.push(b); k = key(b); if (k === k0) break; }
+    if (ring.length > 3 && key(ring[ring.length - 1]) === k0) rings.push(ring);
+  }
+  return rings;
+}
 function focusBasin(feats) {
   if (!map.getSource("focus")) {
     if (!feats) return;
@@ -679,12 +699,10 @@ function focusBasin(feats) {
     map.addLayer({ id: "focus-line", type: "line", source: "focus", filter: ["==", ["get", "m"], 0], layout: { "line-join": "round" }, paint: { "line-color": "#0b4a8a", "line-width": 3 } });
   }
   if (!feats?.length) { map.getSource("focus").setData(emptyFC()); return; }
-  // outer rings of every basin polygon become holes in a world-sized mask
-  const holes = [];
-  for (const f of feats) {
-    const g = f.geometry, polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
-    for (const poly of polys) holes.push(poly[0]);
-  }
+  // the basin and its upstream basins share borders (identical vertices in the data): cancel every shared edge, so
+  // what is left is one clean outline of the whole catchment. It becomes the hole in a world-sized mask; separate
+  // holes that overlap along shared borders make the map draw stray triangles and tile-sized patches.
+  const holes = unionRings(feats);
   const world = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
   map.getSource("focus").setData({ type: "FeatureCollection", features: [
     { type: "Feature", properties: { m: 1 }, geometry: { type: "Polygon", coordinates: [world, ...holes] } },
