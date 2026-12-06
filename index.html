@@ -151,6 +151,7 @@ body.routing .basin-pop { display: none; }
 .wx-days .p.hi { color: var(--water); font-weight: 600; }
 .wx-days .sub { grid-column: 1 / -1; font-size: 12px; color: var(--muted); margin-top: -3px; }
 .wx-days .sub b { font-weight: 600; color: var(--ink); }
+#c-watch.on { background: var(--accent, #0b6bcb); color: #fff; border-color: transparent; }
 .wx-sun { padding: 0 8px 8px; font-size: 12px; color: var(--muted); display: flex; gap: 14px; align-items: center; }
 .wx-sun span { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
 .wx-sun svg { width: 20px; height: 20px; flex: none; }
@@ -382,7 +383,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="rec"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="3.6" fill="#dc2626"/></svg>הקלטת מסלול</button>
   <button type="button" data-t="trip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17v2M17.5 17v2M4 13l1.6-4.6A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.4L20 13v4H4z"/></svg>נסיעה משותפת</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
-  <div class="ver">גרסה 54</div>
+  <div class="ver">גרסה 55</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -441,7 +442,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <div class="status" id="off-status"></div>
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
-  <div class="ver">גרסה 54</div>
+  <div class="ver">גרסה 55</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -457,6 +458,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
       <a class="chip" id="c-gmaps" target="_blank" rel="noopener">Google Maps</a>
       <button class="chip" id="c-copy">העתקת נ״צ</button>
       <button class="chip" id="c-share"><svg class="ti" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12.5V3m0 0L6.6 6.4M10 3l3.4 3.4M6 9H5a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 5 17h10a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 15 9h-1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>שיתוף</span></button>
+      <a class="chip" id="c-watch" target="_blank" rel="noopener" hidden><svg class="ti" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.2a4.6 4.6 0 0 0-4.6 4.6c0 3.6-1.4 4.9-1.4 4.9h12s-1.400-1.300-1.400-4.900A4.600 4.600 0 0 0 10 3.200ZM8.400 15.600a1.700 1.700 0 0 0 3.200 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>מעקב</span></a>
       <button class="chip go" id="c-trip">נסיעה משותפת לכאן</button>
     </div>
     <button class="close" id="c-close" aria-label="סגירה"><svg viewBox="0 0 14 14" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l10 10M12 2 2 12"/></svg></button>
@@ -951,6 +953,7 @@ function openCard({ kind, name, en, ar, meta, list, ll, nav }) {
   for (const id of ["c-waze", "c-gmaps", "c-copy", "c-trip"]) $(id).hidden = !nav;
   if (ll) { $("c-waze").href = wazeUrl(ll); $("c-gmaps").href = gmapsUrl(ll); }
   $("c-kind").textContent = kind;
+  syncWatch();
   $("c-name").textContent = name;
   const alt = $("c-alt"); alt.replaceChildren();
   if (en) { const s = document.createElement("span"); s.lang = "en"; s.dir = "ltr"; s.textContent = en; alt.append(s); }
@@ -969,6 +972,17 @@ function openCard({ kind, name, en, ar, meta, list, ll, nav }) {
   $("wxp")?.classList.remove("open");           // ...and the weather window (its layer stays on the map)
   $("card").classList.add("open"); setSheet("half");
   hideHint();
+}
+// "follow this stream": the list lives in data/watch.json and is edited by writing to the Telegram bot (tools/watch.mjs),
+// so the button opens the bot with the request already typed
+let watchList = null;
+fetch("data/watch.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null).then(j => { watchList = j; syncWatch(); }).catch(() => {});
+function syncWatch() {
+  const b = $("c-watch"), ok = !!(watchList?.bot && current?.kind === "נחל");
+  b.hidden = !ok; if (!ok) return;
+  const on = watchList.streams.includes(current.name);
+  b.classList.toggle("on", on); b.querySelector("span").textContent = on ? "במעקב" : "מעקב";
+  b.href = `https://t.me/${watchList.bot}?text=${encodeURIComponent((on ? "הסר " : "הוסף ") + current.name)}`;
 }
 function closeCard() {
   clearSel(); current = null; $("card").classList.remove("open");
