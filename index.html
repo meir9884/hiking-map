@@ -329,7 +329,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="rec"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="3.6" fill="#dc2626"/></svg>הקלטת מסלול</button>
   <button type="button" data-t="trip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17v2M17.5 17v2M4 13l1.6-4.6A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.4L20 13v4H4z"/></svg>נסיעה משותפת</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
-  <div class="ver">גרסה 37</div>
+  <div class="ver">גרסה 38</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -342,7 +342,6 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     </div>
     <div class="more-maps" data-key="base" aria-label="מפות נוספות">
       <span>מפות נוספות:</span>
-      <button data-v="vector" aria-pressed="false">פשוטה</button>
       <button data-v="ihm" aria-pressed="false">Israel Hiking</button>
       <button data-v="otm" aria-pressed="false">טופו</button>
     </div>
@@ -389,7 +388,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <div class="status" id="off-status"></div>
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
-  <div class="ver">גרסה 37</div>
+  <div class="ver">גרסה 38</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -597,6 +596,14 @@ map.on("style.load", () => {
   map.addSource("contour-src", { type: "vector", maxzoom: 15, tiles: [demSource.contourProtocolUrl({ multiplier: 1,
     thresholds: { 10: [100, 500], 11: [50, 250], 12: [20, 100], 13: [10, 100], 14: [10, 100], 15: [10, 50] }, elevationKey: "ele", levelKey: "level", contourLayer: "contours" })] });
   map.addLayer({ id: "contours", type: "line", source: "contour-src", "source-layer": "contours", paint: { "line-color": "rgba(110,100,80,.45)", "line-width": ["match", ["get", "level"], 1, 0.9, 0.45] } }, firstSymbol);
+  // dense brown contours of the 1:25,000 look (GovMap button): 10 m, every 50 m bold and numbered
+  map.addSource("c25-src", { type: "vector", maxzoom: 15, tiles: [demSource.contourProtocolUrl({ multiplier: 1,
+    thresholds: { 10: [50, 250], 11: [20, 100], 12: [10, 50], 13: [10, 50], 14: [10, 50], 15: [10, 50] }, elevationKey: "ele", levelKey: "level", contourLayer: "contours" })] });
+  map.addLayer({ id: "c25", type: "line", source: "c25-src", "source-layer": "contours", layout: { visibility: "none" },
+    paint: { "line-color": "#a3592a", "line-opacity": 0.85, "line-width": ["interpolate", ["linear"], ["zoom"], 11, ["match", ["get", "level"], 1, 0.8, 0.35], 15, ["match", ["get", "level"], 1, 1.5, 0.8]] } }, firstSymbol);
+  map.addLayer({ id: "c25-labels", type: "symbol", source: "c25-src", "source-layer": "contours", filter: [">", ["get", "level"], 0], layout: { visibility: "none",
+    "symbol-placement": "line", "text-size": 11, "text-field": ["number-format", ["get", "ele"], {}], "text-font": ["Noto Sans Regular"], "symbol-spacing": 300 },
+    paint: { "text-color": "#8a4520", "text-halo-color": "#ffffff", "text-halo-width": 1.6 } }, firstSymbol);
   map.addLayer({ id: "contour-labels", type: "symbol", source: "contour-src", "source-layer": "contours", filter: [">", ["get", "level"], 0],
     layout: { "symbol-placement": "line", "text-size": 10.5, "text-field": ["number-format", ["get", "ele"], {}], "text-font": ["Noto Sans Italic"], "symbol-spacing": 350 },
     paint: { "text-color": "#9a7444", "text-halo-color": "#f6f4ec", "text-halo-width": 1.5 } }, firstSymbol);
@@ -711,6 +718,12 @@ map.on("style.load", () => {
 
   // points of interest
   addPoiIcons();
+  { // woods on the 1:25,000 look: green dots on white
+    const R = 2, S = 8, cv = document.createElement("canvas"); cv.width = cv.height = S * R;
+    const g = cv.getContext("2d"); g.scale(R, R); g.fillStyle = "#4ea35a";
+    for (const [x, y] of [[2, 2], [6, 6]]) { g.beginPath(); g.arc(x, y, 0.85, 0, 7); g.fill(); }
+    map.addImage("veg-dots", g.getImageData(0, 0, S * R, S * R), { pixelRatio: R });
+  }
   map.addSource("pois", { type: "geojson", data: emptyFC() });
   // far away: only named waterfalls, springs, viewpoints and peaks; then every named place; all of them up close
   map.addLayer({ id: "pois", type: "symbol", source: "pois", minzoom: 10,
@@ -1596,42 +1609,41 @@ const LOOK = [...ROAD_COLORS,
   ["road_secondary_tertiary_casing", "line-color", ["match", ["get", "class"], "secondary", "#d2a94e", "#bfb6a4"]],
   ["bridge_secondary_tertiary", "line-color", "#fbd77e"], ["road_link", "line-color", "#fbd77e"], ["road_link_casing", "line-color", "#d2a94e"],
   ["road_minor", "line-color", "#ffffff"], ["road_minor_casing", "line-color", "#c7c0b0"],
-  ["hillshade", "hillshade-exaggeration", 0.45], ["hillshade", "hillshade-shadow-color", "#6b675e"],
-  ["hillshade", "hillshade-highlight-color", "#ffffff"], ["hillshade", "hillshade-accent-color", "#6a655a"],
+  // relief shading: the plain map's own (stronger, warm) shading, which reads the terrain best
   ["contours", "line-color", "rgba(168,128,74,.55)"],
   ["streams-line", "line-color", "#4f9be0"],
   ["trails-casing", "line-opacity", 0.6],
 ];
-// "GovMap": the look of the government map site's street & trail map — near-white ground, pale green
-// open country, light-grey towns, white roads with thin grey edges, fine dotted paths, grey labels. Our own style
-// drawn on open OpenStreetMap data (their map tiles are copyrighted, so nothing is taken from them).
+// "GovMap": in the spirit of the 1:25,000 topographic sheets shown on the government map site — white paper,
+// dense brown contours (10 m, every 50 m bold and numbered), blue dashed streams, green-dotted woods, red-brown main
+// roads edged in black, black double-line roads and dashed tracks. Our own drawing on open data (their sheets are copyrighted).
 const WHITE_LOOK = [
-  ["background", "background-color", "#efebe5"],
-  ["park", "fill-color", "#cfe5b2"], ["park", "fill-opacity", 0.18], ["park_outline", "line-opacity", 0],
-  ["landcover_wood", "fill-color", "#c6dfa6"], ["landcover_wood", "fill-opacity", 0.8],
-  ["landcover_grass", "fill-color", "#d9e8c2"], ["landcover_grass", "fill-opacity", 0.6], ["landcover_sand", "fill-opacity", 0],
-  ["landuse_residential", "fill-color", "#e0deda"], ["landuse_residential", "fill-opacity", 1],
-  ["building", "fill-color", "#f7f6f3"], ["building", "fill-outline-color", "#c9c6c0"],
-  ["water", "fill-color", "#a7cdf5"], ["waterway_river", "line-color", "#8dbdec"], ["waterway_other", "line-color", "#a2c9ef"],
-  // main roads orange-yellow with a darker edge, the rest white with a thin grey edge
-  ...["road_motorway", "bridge_motorway", "road_motorway_link", "road_trunk_primary", "bridge_trunk_primary"].map(id => [id, "line-color", "#f4bd6a"]),
-  ...["road_motorway_casing", "bridge_motorway_casing", "road_motorway_link_casing", "road_trunk_primary_casing", "bridge_trunk_primary_casing"].map(id => [id, "line-color", "#d99a45"]),
-  ["tunnel_motorway", "line-color", "#f8dcae"],
-  ...["road_secondary_tertiary", "bridge_secondary_tertiary", "road_link", "road_minor"].map(id => [id, "line-color", "#ffffff"]),
-  ...["road_secondary_tertiary_casing", "road_link_casing", "road_minor_casing", "bridge_street_casing"].map(id => [id, "line-color", "#c8c4bd"]),
-  ["road_service_track_casing", "line-color", "#d6d2ca"],
-  ["boundary_2", "line-color", "#9a9aa6"],
-  // no relief shading or contours on their street map: keep ours very faint
-  ["hillshade", "hillshade-exaggeration", 0.08], ["hillshade", "hillshade-shadow-color", "#9a958c"],
-  ["hillshade", "hillshade-highlight-color", "#ffffff"], ["hillshade", "hillshade-accent-color", "#9a958c"],
-  ["contours", "line-color", "rgba(160,150,135,.22)"],
-  // paths and dirt tracks: white dashes, like the government map
-  ["paths-track", "line-color", "#ffffff"], ["paths-track", "line-opacity", 1], ["paths-track", "line-dasharray", [2.2, 1.6]],
-  ["paths-track", "line-width", ["interpolate", ["linear"], ["zoom"], 11, 1, 14, 1.8, 16, 2.6]],
-  ["paths-foot", "line-color", "#ffffff"], ["paths-foot", "line-opacity", 1], ["paths-foot", "line-dasharray", [1.6, 1.6]],
-  ["paths-foot", "line-width", ["interpolate", ["linear"], ["zoom"], 12, 1, 16, 2]],
-  ...["label_city_capital", "label_city", "label_town", "label_village", "label_other"].map(id => [id, "text-color", "#3f3f3f"]),
-  ["streams-line", "line-color", "#5aa6e3"],
+  ["background", "background-color", "#ffffff"],
+  ["park", "fill-opacity", 0], ["park_outline", "line-opacity", 0],
+  ["landcover_wood", "fill-color", "#ffffff"], ["landcover_wood", "fill-opacity", 1], ["landcover_wood", "fill-pattern", "veg-dots"],
+  ["landcover_grass", "fill-opacity", 0], ["landcover_sand", "fill-opacity", 0],
+  ["landuse_residential", "fill-color", "#f1ece6"], ["landuse_residential", "fill-opacity", 1],
+  ["building", "fill-color", "#6b6b6b"], ["building", "fill-outline-color", "#3a3a3a"],
+  ["water", "fill-color", "#a9d9f3"], ["waterway_river", "line-color", "#2f8fd8"], ["waterway_other", "line-color", "#3f9ade"],
+  ["waterway_river", "line-dasharray", [4, 2]], ["waterway_other", "line-dasharray", [3, 2]],
+  ...["road_motorway", "bridge_motorway", "road_motorway_link", "road_trunk_primary", "bridge_trunk_primary"].map(id => [id, "line-color", "#c45a2e"]),
+  ...["road_motorway_casing", "bridge_motorway_casing", "road_motorway_link_casing", "road_trunk_primary_casing", "bridge_trunk_primary_casing"].map(id => [id, "line-color", "#2b1a10"]),
+  ["tunnel_motorway", "line-color", "#e9b39c"],
+  ["road_secondary_tertiary", "line-color", ["match", ["get", "class"], "secondary", "#e3956b", "#ffffff"]], ["bridge_secondary_tertiary", "line-color", "#e3956b"],
+  ...["road_link", "road_minor"].map(id => [id, "line-color", "#ffffff"]),
+  ...["road_secondary_tertiary_casing", "road_link_casing", "road_minor_casing", "bridge_street_casing"].map(id => [id, "line-color", "#1d1d1d"]),
+  ["road_service_track_casing", "line-color", "#1d1d1d"],
+  ["boundary_2", "line-color", "#7a3d8c"],
+  ["hillshade", "hillshade-exaggeration", 0],
+  // tracks: black dashes; footpaths: fine black dots
+  ["paths-track", "line-color", "#1d1d1d"], ["paths-track", "line-opacity", 0.9], ["paths-track", "line-dasharray", [3, 2]],
+  ["paths-track", "line-width", ["interpolate", ["linear"], ["zoom"], 11, 0.7, 14, 1.2, 16, 1.8]],
+  ["paths-foot", "line-color", "#1d1d1d"], ["paths-foot", "line-opacity", 0.85], ["paths-foot", "line-dasharray", [1, 2]],
+  ["paths-foot", "line-width", ["interpolate", ["linear"], ["zoom"], 12, 0.8, 16, 1.4]],
+  ...["label_city_capital", "label_city", "label_town", "label_village", "label_other"].map(id => [id, "text-color", "#111111"]),
+  // our streams: blue dashes like the printed sheets
+  ["streams-line", "line-color", "#2a8bd6"], ["streams-line", "line-opacity", 1], ["streams-line", "line-dasharray", [3, 1.6]],
+  ["streams-line", "line-width", ["interpolate", ["linear"], ["zoom"], 7, 0.6, 11, 1.2, 15, 1.9]],
   ["trails-casing", "line-opacity", 0.5],
 ];
 // "כבישים": a clear road & town map — wider roads, solid beige towns, soft relief
@@ -1668,7 +1680,8 @@ function applyLayers() {
   $("row-paths").classList.toggle("off", !vec);
   setVis("r-ihm", state.base === "ihm"); setVis("r-otm", state.base === "otm");
   setVis("hillshade", vec && $("hillshade").checked);
-  setVis("contours", vec && hike && $("contours").checked); setVis("contour-labels", vec && hike && $("contours").checked);
+  const topo = state.base === "white", cOn = vec && hike && $("contours").checked;
+  setVis("contours", cOn && !topo); setVis("contour-labels", cOn && !topo); setVis("c25", cOn && topo); setVis("c25-labels", cOn && topo);
   $("row-contours").classList.toggle("off", !vec); $("row-hillshade").classList.toggle("off", !vec);
   for (const id of ["streams-line", "streams-hit", "streams-label"]) setVis(id, $("streams").checked);
   setVis("pois", $("pois").checked);
@@ -1690,7 +1703,7 @@ function saveLayers() { store.set("hf_layers", { base: state.base, basins: state
 {
   const saved = store.get("hf_layers");
   if (saved) {
-    if (["outdoor", "white", "roads", "vector", "ihm", "otm"].includes(saved.base)) state.base = saved.base;
+    if (["outdoor", "white", "roads", "ihm", "otm"].includes(saved.base)) state.base = saved.base;
     if (["", "main", "sub"].includes(saved.basins)) state.basins = saved.basins;
     for (const id of SWITCHES) if (typeof saved.sw?.[id] === "boolean") $(id).checked = saved.sw[id];
   }
