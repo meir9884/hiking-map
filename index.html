@@ -187,6 +187,8 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
         font-size: 13px; color: var(--muted); white-space: nowrap; display: none; }
 .hint.show { display: block; }
 .hint.err { white-space: normal; width: min(420px, 90%); border-radius: 12px; color: #9a3412; background: #fff4e5; }
+#mapy-logo { position: absolute; z-index: 1; left: 10px; bottom: calc(40px + env(safe-area-inset-bottom)); line-height: 0; }
+#mapy-logo[hidden] { display: none; }
 #coords { position: absolute; z-index: 1; bottom: calc(8px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); padding: 3px 10px; border-radius: 999px;
           font-size: 11px; direction: ltr; white-space: nowrap; color: #4b5563; font-variant-numeric: tabular-nums; background: rgba(255,255,255,.75); }
 .maplibregl-ctrl-group { border-radius: 12px !important; box-shadow: var(--shadow) !important; overflow: hidden; }
@@ -213,6 +215,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
 </head>
 <body>
 <div id="map"></div>
+<a id="mapy-logo" href="https://mapy.com/" target="_blank" rel="noopener" hidden><img src="https://api.mapy.com/img/api/logo.svg" alt="Mapy.com" height="30"></a>
 
 <div class="top">
   <div class="search">
@@ -240,6 +243,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
       <button data-v="vector" aria-pressed="false">פשוטה</button>
       <button data-v="ihm" aria-pressed="false">Israel Hiking</button>
       <button data-v="otm" aria-pressed="false">טופו</button>
+      <button data-v="mapy" aria-pressed="false">Mapy.com</button>
     </div>
   </section>
   <section>
@@ -1210,7 +1214,9 @@ function applyLayers() {
   const hike = state.base !== "roads";   // the road map stays clean: no trails, dirt tracks or contours
   for (const id of ["paths-track", "paths-foot"]) setVis(id, vec && hike && $("paths").checked);
   $("row-paths").classList.toggle("off", !vec);
-  setVis("r-ihm", state.base === "ihm"); setVis("r-otm", state.base === "otm");
+  if (state.base === "mapy" && map.getLayer("hillshade") && !mapyLayer(false)) setSeg("base", "outdoor");
+  setVis("r-ihm", state.base === "ihm"); setVis("r-otm", state.base === "otm"); setVis("r-mapy", state.base === "mapy");
+  $("mapy-logo").hidden = state.base !== "mapy";
   setVis("hillshade", vec && $("hillshade").checked);
   setVis("contours", vec && hike && $("contours").checked); setVis("contour-labels", vec && hike && $("contours").checked);
   $("row-contours").classList.toggle("off", !vec); $("row-hillshade").classList.toggle("off", !vec);
@@ -1233,13 +1239,44 @@ function saveLayers() { store.set("hf_layers", { base: state.base, basins: state
 {
   const saved = store.get("hf_layers");
   if (saved) {
-    if (["outdoor", "roads", "vector", "ihm", "otm"].includes(saved.base)) state.base = saved.base;
+    if (["outdoor", "roads", "vector", "ihm", "otm", "mapy"].includes(saved.base)) state.base = saved.base;
     if (["", "main", "sub"].includes(saved.basins)) state.basins = saved.basins;
     for (const id of SWITCHES) if (typeof saved.sw?.[id] === "boolean") $(id).checked = saved.sw[id];
     for (const key of ["base", "basins"]) document.querySelectorAll(`.layers [data-key="${key}"] button`).forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === state[key])));
   }
 }
+// Mapy.com outdoor map: their own tiles through their official API, with the user's own key (kept only in this browser).
+// Their terms: show their logo and copyright, and do not store tiles (so it is not offered for offline use).
+const MAPY_KEY = "hf_mapy_key";
+let mapyErr = false;
+function mapyLayer(ask) {
+  if (map.getLayer("r-mapy")) return true;
+  let key = localStorage.getItem(MAPY_KEY) || "";
+  if (!key && ask) {
+    key = (prompt("מפת הטיולים של Mapy.com צריכה מפתח גישה (API key) חינמי.\nיוצרים אותו באתר developer.mapy.com ← Můj účet ← פרויקט חדש ← מפתח.\nהדביקו כאן את המפתח:") || "").trim();
+    if (key) localStorage.setItem(MAPY_KEY, key);
+  }
+  if (!key || !map.getLayer("hillshade")) return false;
+  const size = devicePixelRatio > 1 ? "256@2x" : "256";
+  map.addSource("r-mapy", { type: "raster", tileSize: 256, maxzoom: 18,
+    tiles: [`https://api.mapy.com/v1/maptiles/outdoor/${size}/{z}/{x}/{y}?apikey=${encodeURIComponent(key)}`],
+    attribution: '<a href="https://api.mapy.com/copyright" target="_blank" rel="noopener">© Seznam.cz a.s. a další</a>' });
+  map.addLayer({ id: "r-mapy", type: "raster", source: "r-mapy", layout: { visibility: "none" } }, "hillshade");
+  return true;
+}
+map.on("error", e => {
+  if (e.sourceId !== "r-mapy" || mapyErr) return;
+  mapyErr = true;
+  alertHint("Mapy.com לא החזירה את המפה. אם המפתח שגוי, לחצו שוב על Mapy.com כדי להחליף אותו.");
+});
 function setSeg(key, v) {
+  if (key === "base" && v === "mapy") {
+    // tapping it again while it is on: replace the key
+    if (state.base === "mapy" && confirm("להחליף את מפתח Mapy.com?")) {
+      localStorage.removeItem(MAPY_KEY); if (map.getLayer("r-mapy")) { map.removeLayer("r-mapy"); map.removeSource("r-mapy"); } mapyErr = false;
+    }
+    if (!mapyLayer(true)) return;
+  }
   document.querySelectorAll(`.layers [data-key="${key}"] button`).forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === v)));
   state[key] = v; applyLayers();
 }
