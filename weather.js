@@ -84,6 +84,9 @@
   .wxp .minis button[aria-pressed=true] { border-color: var(--ink); box-shadow: 0 0 0 1.5px var(--ink); }
   .wxp .minis canvas { width: 100%; height: auto; display: block; }
   .wxp .minis small { font-weight: 400; color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+  .wxp .sat-st { font-size: 12.5px; color: var(--muted); margin: 2px 0 8px; padding: 6px 10px; border-radius: 10px; background: rgba(11,74,138,.06); }
+  .wxp .sat-st:empty { display: none; }
+  .wxp .sat-st.wet { color: #0b4a8a; font-weight: 600; background: rgba(1,211,28,.12); }
   .wxp .src { font-size: 11px; color: var(--faint); margin-top: 12px; line-height: 1.55; }
   .wxp .src a, .wxp .lnks a { color: var(--water); text-decoration: none; }
   .wxp .lnks { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
@@ -163,19 +166,59 @@
   const SAT = { w: 34.2, e: 35.95, s: 29.4, n: 30.75 }, SAT_ID = "wx-sat";
   const merc = (lon, lat) => [lon * 20037508.34 / 180, Math.log(Math.tan((90 + lat) * Math.PI / 360)) * 6378137];
   const satT = t => { const lim = S.radar.mode === "live" ? Date.now() - 40 * 60e3 : Infinity; return Math.floor(Math.min(t, lim) / 900e3) * 900e3; };
-  function satShow(t) {
-    const [x0, y0] = merc(SAT.w, SAT.s), [x1, y1] = merc(SAT.e, SAT.n);
-    const url = "https://view.eumetsat.int/geoserver/wms?service=WMS&version=1.1.1&request=GetMap&layers=msg_fes:h60b&styles=&srs=EPSG:3857" +
-      `&bbox=${x0},${y0},${x1},${y1}&width=240&height=${Math.round(240 * (y1 - y0) / (x1 - x0))}&format=image/png&transparent=true&time=${new Date(satT(t)).toISOString()}`;
+  // H60 colours (pale yellow → dark blue, 0–50 mm/h) are read off its legend and repainted in the IMS radar colours,
+  // so the south reads like the rest of the map. The tiles allow CORS, so this works in a canvas.
+  const H60 = "https://view.eumetsat.int/geoserver/wms?service=WMS&version=1.1.1&layers=msg_fes:h60b&styles=";
+  const LEG_X = [[152, 0], [170, 2], [198, 5], [252, 10], [298, 15], [345, 20], [435, 30], [630, 50]];
+  let legP = null;
+  const legend60 = () => legP ??= (async () => {
+    const bm = await createImageBitmap(await (await fetch(H60 + "&request=GetLegendGraphic&layer=msg_fes:h60b&format=image/png")).blob());
+    const c = new OffscreenCanvas(bm.width, bm.height), x = c.getContext("2d"); x.drawImage(bm, 0, 0);
+    const d = x.getImageData(0, 0, bm.width, bm.height).data, out = [];
+    for (let px = 150; px < 636; px++) {
+      const i = (12 * bm.width + px) * 4; if (d[i + 3] < 200) continue;
+      let k = 0; while (k < LEG_X.length - 2 && px > LEG_X[k + 1][0]) k++;
+      const [xa, va] = LEG_X[k], [xb, vb] = LEG_X[k + 1];
+      out.push([d[i], d[i + 1], d[i + 2], Math.max(0.1, va + (vb - va) * Math.min(1, Math.max(0, (px - xa) / (xb - xa))))]);
+    }
+    return out;
+  })().catch(e => { legP = null; throw e; });
+  const radarRGB = mm => { let c = RADAR_SCALE[0][1]; for (const [v, col] of RADAR_SCALE) if (mm >= v) c = col; return [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16)); };
+  let satTok = 0;
+  async function satShow(t) {
+    const tok = ++satTok, ts = satT(t);
+    const [x0, y0] = merc(SAT.w, SAT.s), [x1, y1] = merc(SAT.e, SAT.n), W = 240, H = Math.round(240 * (y1 - y0) / (x1 - x0));
+    const url = H60 + `&request=GetMap&srs=EPSG:3857&bbox=${x0},${y0},${x1},${y1}&width=${W}&height=${H}&format=image/png&transparent=true&time=${new Date(ts).toISOString()}`;
+    const p = ilParts(ts), when = `${pad(p.H)}:${pad(p.M)}`;
+    let img, max = 0, wet = 0;
+    try {
+      const [leg, bm] = await Promise.all([legend60(), fetch(url).then(r => { if (!r.ok) throw 0; return r.blob(); }).then(createImageBitmap)]);
+      if (tok !== satTok) return;
+      const c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d"); x.drawImage(bm, 0, 0);
+      const id = x.getImageData(0, 0, W, H), d = id.data, memo = new Map();
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] < 40) { d[i + 3] = 0; continue; }
+        const key = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+        let v = memo.get(key);
+        if (v == null) { let best = 1e9; for (const [r, g, b, mm] of leg) { const e = (r - d[i]) ** 2 + (g - d[i + 1]) ** 2 + (b - d[i + 2]) ** 2; if (e < best) { best = e; v = mm; } } memo.set(key, v); }
+        const [r, g, b] = radarRGB(v); d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = 235; wet++; if (v > max) max = v;
+      }
+      x.putImageData(id, 0, 0); img = c.toDataURL();
+    } catch { if (tok !== satTok) return; satStatus(`דרום הערבה ואילת: אין כרגע נתוני לוויין (${when}).`, false); return; }
+    satStatus(wet < 3 ? `דרום הערבה ואילת (לוויין, ${when}): אין גשם.` : `דרום הערבה ואילת (לוויין, ${when}): יש גשם, עד כ-${max < 1 ? "1" : Math.round(max)} מ״מ לשעה.`, wet >= 3);
     const coordinates = [[SAT.w, SAT.n], [SAT.e, SAT.n], [SAT.e, SAT.s], [SAT.w, SAT.s]];
     const src = map.getSource(SAT_ID);
-    if (src) { if (src._hfUrl !== url) { src.updateImage({ url, coordinates }); src._hfUrl = url; } return; }
-    map.addSource(SAT_ID, { type: "image", url, coordinates }); map.getSource(SAT_ID)._hfUrl = url;
-    map.addLayer({ id: SAT_ID, type: "raster", source: SAT_ID, paint: { "raster-opacity": 1, "raster-fade-duration": 0 } }, firstSym());
+    if (src) { src.updateImage({ url: img, coordinates }); return; }
+    const zone = { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[...coordinates, coordinates[0]]] } };
+    map.addSource(SAT_ID + "-zone", { type: "geojson", data: zone });
+    map.addLayer({ id: SAT_ID + "-zone", type: "fill", source: SAT_ID + "-zone", paint: { "fill-color": "#0b4a8a", "fill-opacity": 0.05 } }, firstSym());
+    map.addSource(SAT_ID, { type: "image", url: img, coordinates });
+    map.addLayer({ id: SAT_ID, type: "raster", source: SAT_ID, paint: { "raster-opacity": 0.9, "raster-fade-duration": 0 } }, firstSym());
     map.addSource(SAT_ID + "-edge", { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [[SAT.w, SAT.n], [SAT.e, SAT.n]] } } });
-    map.addLayer({ id: SAT_ID + "-edge", type: "line", source: SAT_ID + "-edge", paint: { "line-color": "#0b4a8a", "line-opacity": 0.45, "line-width": 1.2, "line-dasharray": [3, 3] } }, firstSym());
+    map.addLayer({ id: SAT_ID + "-edge", type: "line", source: SAT_ID + "-edge", paint: { "line-color": "#0b4a8a", "line-opacity": 0.55, "line-width": 1.4, "line-dasharray": [3, 3] } }, firstSym());
   }
-  function satHide() { for (const id of [SAT_ID + "-edge", SAT_ID]) { if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); } }
+  const satStatus = (txt, wet) => { const e = $("wx-sst"); if (e) { e.textContent = txt; e.classList.toggle("wet", !!wet); } };
+  function satHide() { satTok++; satStatus(""); for (const id of [SAT_ID + "-edge", SAT_ID, SAT_ID + "-zone"]) { if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); } }
   const radarName = t => { const p = ilParts(t); return `${RADAR}${p.y}${pad(p.m)}${pad(p.d)}${pad(p.H)}${pad(p.M)}_0.png`; };
   const cache = new Map();   // url -> Promise<boolean> (image exists)
   const preload = url => {
@@ -262,7 +305,7 @@
         else { R.mode = "live"; R.preset = ""; }
         render(); radarStart();
       } }, t)));
-    body.append(ctl, h("div", { id: "wx-rst", class: "empty", style: "padding:0 0 4px" }), mode);
+    body.append(ctl, h("div", { id: "wx-rst", class: "empty", style: "padding:0 0 4px" }), h("div", { id: "wx-sst", class: "sat-st" }), mode);
     if (R.mode === "past" && R.preset !== "day") {
       const go = () => { R.i = 0; radarStart(); };
       body.append(h("div", { class: "row3" },
@@ -280,7 +323,7 @@
       ". תמונה כל 5 דקות, ארכיון של יותר משנה אחורה. המכ״ם רואה לפעמים ״גשם״ שאינו גשם (הפרעות קרקע, בעיקר ליד ההרים) ומפספס גשם רחוק."),
       h("div", { class: "src" }, "מדרום לקו המקווקו (הערבה, אילת ודרום הנגב) המכ״ם לא רואה, ושם מוצגת הערכת גשם מ",
         h("a", { href: "https://view.eumetsat.int", target: "_blank", rel: "noopener" }, "לוויין EUMETSAT ↗"),
-        ": כל 15 דקות, באיחור של כחצי שעה, פחות מדויקת מהמכ״ם ובצבעים בהירים יותר."));
+        ": כל 15 דקות, באיחור של כחצי שעה, פחות מדויקת מהמכ״ם מוצגת באותם צבעים של המכ״ם."));
   }
 
   // ======================================================================================
