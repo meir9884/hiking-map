@@ -919,6 +919,7 @@
     const scrollY = panel.querySelector(".tp-b")?.scrollTop || 0;
     const head = h("div", { class: "tp-h" },
       h("div", { style: "flex:1;font-size:19px;font-weight:700" }, "מזג אוויר"),
+      h("button", { class: "off-btn", type: "button", title: "הורדת מזג האוויר מהמפה", onclick: () => { close(); window.HF?.syncQuick?.(); } }, "כיבוי"),
       h("button", { class: "close", type: "button", "aria-label": "הסתרת החלון (השכבה נשארת)", style: "position:static", onclick: () => { minimize(); window.HF?.syncQuick?.(); } }));
     head.lastChild.innerHTML = '<svg viewBox="0 0 14 14" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="width:14px;height:14px"><path d="M2 2l10 10M12 2 2 12"/></svg>';
     const tabs = h("div", { class: "seg tabs" }, ...[["radar", "מכ״ם"], ["hist", "גשם שירד"], ["fc", "תחזית מודלים"]].map(([v, t]) =>
@@ -939,6 +940,7 @@
   }
   function open(tab) {
     HF.closeCard(); HF.toggleLayers(false); window.HFPlanner?.close?.();
+    window.HFFlood?.minimize?.();   // one window at a time (the flood lines stay on the map)
     S.open = true; S.min = false; panel.classList.add("open"); btn.setAttribute("aria-expanded", "true");
     if (tab) S.tab = tab; else S.tab = store.get("hf_wx_tab") || "radar";
     sheet(matchMedia("(max-width: 640px)").matches ? "half" : "full");
@@ -947,7 +949,7 @@
   }
   // X = hide the window only; the radar / forecast stays on the map until its quick-bar chip is tapped
   function minimize() { if (!S.open) return; S.min = true; panel.classList.remove("open"); clearPoint(); }
-  function restore() { if (!S.open) return; S.min = false; panel.classList.add("open"); sheet(matchMedia("(max-width: 640px)").matches ? "half" : "full"); }
+  function restore() { if (!S.open) return; window.HFFlood?.minimize?.(); HF.closeCard(); S.min = false; panel.classList.add("open"); sheet(matchMedia("(max-width: 640px)").matches ? "half" : "full"); }
   function close() {
     S.open = false; S.min = false; S.tok = (S.tok || 0) + 1;
     panel.classList.remove("open"); btn.setAttribute("aria-expanded", "false");
