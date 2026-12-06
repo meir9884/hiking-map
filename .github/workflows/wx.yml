@@ -1,0 +1,36 @@
+name: Forecast files
+# Fetches the rain forecast for the whole grid from Open-Meteo and publishes it as files on the branch "wx-data"
+# (one commit, replaced each time), so the site does not depend on the daily quota of each visitor's network.
+on:
+  schedule:
+    - cron: "12 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: wx
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the current files
+        run: |
+          mkdir -p wx
+          if git ls-remote --exit-code origin refs/heads/wx-data >/dev/null; then
+            git fetch -q --depth=1 origin wx-data
+            git --work-tree=wx checkout FETCH_HEAD -- .
+            git reset -q
+          fi
+      - name: Fetch the forecasts
+        run: node tools/wx_cache.mjs wx
+      - name: Publish to the wx-data branch (one commit, replaced)
+        run: |
+          cd wx
+          rm -rf .git
+          git init -q -b wx-data
+          git config user.name "wx-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Forecast files"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" wx-data
