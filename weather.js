@@ -92,8 +92,35 @@
   .wxp .empty { font-size: 13px; color: var(--muted); padding: 10px 0; }
   .wxp .spin { border-color: var(--water); border-top-color: transparent; }
   #wx-radar { position: absolute; left: 0; top: 0; width: 940px; height: 940px; transform-origin: 0 0; pointer-events: none; opacity: .72; display: none; }
+  /* v52: on phones the radar starts as a small floating bar (play, time line, range); pull it up for the settings */
+  .wx-fl, #wx-lgf { display: none; }
   @media (max-width: 640px) {
+    .wxp { transition: height .32s cubic-bezier(.2,.8,.2,1), left .32s, right .32s, bottom .32s, border-radius .32s; }
     .wxp[data-sheet="peek"] { height: calc(178px + env(safe-area-inset-bottom)); }
+    .wxp.rdr[data-sheet="peek"] { left: 10px; right: 10px; bottom: calc(14px + env(safe-area-inset-bottom)); height: 126px; border-radius: 22px; padding-bottom: 0; }
+    .wxp.rdr[data-sheet="peek"] > .tp-h, .wxp.rdr[data-sheet="peek"] > .tabs, .wxp.rdr[data-sheet="peek"] > .tp-b { display: none; }
+    .wxp.rdr[data-sheet="peek"] > .wx-fl { display: block; }
+    .wx-fl { padding: 8px 14px 0; }
+    .wx-fl .r1 { display: flex; align-items: center; gap: 10px; }
+    .wx-fl .rnd { width: 38px; height: 38px; background: var(--water); }
+    .wx-fl .rnd svg { width: 14px; height: 14px; }
+    .wx-fl .tt { flex: 1; min-width: 0; line-height: 1.25; }
+    .wx-fl .tt b { display: block; font-size: 15px; font-weight: 700; }
+    .wx-fl .tt small { display: block; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .wx-fl .seg { flex: none; margin: 0; padding: 3px; }
+    .wx-fl .seg button { padding: 5px 10px; font-size: 12.5px; white-space: nowrap; flex: none; }
+    .wx-fl input[type=range] { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 26px; margin: 4px 0 0; background: transparent; }
+    .wx-fl input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 99px; background: linear-gradient(90deg, rgba(17,24,39,.34) 0 2px, rgba(17,24,39,.13) 2px) 0 0 / calc(100% / 12) 100%; }
+    .wx-fl input[type=range]::-moz-range-track { height: 6px; border-radius: 99px; background: linear-gradient(90deg, rgba(17,24,39,.34) 0 2px, rgba(17,24,39,.13) 2px) 0 0 / calc(100% / 12) 100%; }
+    .wx-fl input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 10px; height: 22px; margin-top: -8px; border-radius: 5px; background: var(--water); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(17,24,39,.3); }
+    .wx-fl input[type=range]::-moz-range-thumb { width: 6px; height: 18px; border-radius: 5px; background: var(--water); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(17,24,39,.3); }
+    .wx-fl .ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: -2px; }
+    #wx-lgf.on { display: block; position: absolute; z-index: 4; left: 10px; bottom: calc(150px + env(safe-area-inset-bottom)); padding: 6px 8px 4px; border-radius: 12px; font-size: 9.5px; color: var(--muted);
+                 font-variant-numeric: tabular-nums; direction: ltr; pointer-events: none; transition: bottom .32s; }
+    #wx-lgf.low { bottom: calc(64px + env(safe-area-inset-bottom)); }
+    #wx-lgf .st { display: flex; width: 112px; height: 5px; border-radius: 3px; overflow: hidden; }
+    #wx-lgf .st span { flex: 1; }
+    #wx-lgf .nm { display: flex; justify-content: space-between; margin-top: 2px; }
     .wxp .minis { grid-template-columns: repeat(4, minmax(0,1fr)); }
   }`;
   document.head.append(css);
@@ -278,20 +305,54 @@
     radarImg.src = radarName(t);
     radarImg.style.display = "block"; placeRadar();
     satShow(t);
-    const pos = $("wx-rpos"); if (pos) { pos.max = String(R.frames.length - 1); pos.value = String(i); }
-    const tm = $("wx-rtm"); if (tm) tm.replaceChildren(timeLbl(t), h("small", {}, R.mode === "live" ? (i === R.frames.length - 1 ? "עכשיו (" + agoLbl(t) + ")" : agoLbl(t)) : fullLbl(t).split(" · ")[0]));
+    for (const id of ["wx-rpos", "wx-fpos"]) { const pos = $(id); if (pos) { pos.max = String(R.frames.length - 1); pos.value = String(i); } }
+    const sub = R.mode === "live" ? (i === R.frames.length - 1 ? "עכשיו (" + agoLbl(t) + ")" : agoLbl(t)) : fullLbl(t).split(" · ")[0];
+    const tm = $("wx-rtm"); if (tm) tm.replaceChildren(timeLbl(t), h("small", {}, sub));
+    const ft = $("wx-ftm"); if (ft) ft.textContent = `${timeLbl(t)} · ${sub}`;
+    const f0 = $("wx-f0"), f1 = $("wx-f1"); if (f0) f0.textContent = timeLbl(R.frames[0]); if (f1) f1.textContent = R.mode === "live" ? "עכשיו" : timeLbl(R.frames[R.frames.length - 1]);
   }
   const PLAY = '<svg viewBox="0 0 12 12" fill="currentColor"><path d="M3 1.5v9l7.5-4.5z"/></svg>', PAUSE = '<svg viewBox="0 0 12 12" fill="currentColor"><path d="M2.5 1.5h2.6v9H2.5zM6.9 1.5h2.6v9H6.9z"/></svg>';
   function radarPlay(on) {
     const R = S.radar; clearInterval(R.play); R.play = null;
-    const b = $("wx-rplay"); if (b) { b.innerHTML = on ? PAUSE : PLAY; b.setAttribute("aria-label", on ? "עצירה" : "הפעלה"); }
+    for (const id of ["wx-rplay", "wx-fplay"]) { const b = $(id); if (b) { b.innerHTML = on ? PAUSE : PLAY; b.setAttribute("aria-label", on ? "עצירה" : "הפעלה"); } }
     if (on && R.frames.length > 1) {
       if (R.i >= R.frames.length - 1) radarShow(0);
       R.play = setInterval(() => { const n = R.i + 1; if (n >= R.frames.length) { radarShow(0); } else radarShow(n); }, R.frames.length > 40 ? 280 : 450);
     }
   }
   const radarStatus = msg => { const s = $("wx-rst"); if (s) s.replaceChildren(msg || ""); };
-  function radarUI() { const pos = $("wx-rpos"); if (pos) { pos.max = String(Math.max(0, S.radar.frames.length - 1)); pos.disabled = S.radar.frames.length < 2; } }
+  function radarUI() { for (const id of ["wx-rpos", "wx-fpos"]) { const pos = $(id); if (pos) { pos.max = String(Math.max(0, S.radar.frames.length - 1)); pos.disabled = S.radar.frames.length < 2; } } }
+  // "now (2 hours)" / "the last 24 hours": shared by the chips in the sheet and the small switch on the floating bar
+  function radarRange(v) {
+    const R = S.radar;
+    if (v === "day") { const now = Date.now(); R.mode = "past"; R.preset = "day"; R.date = ilDate(now); const p = ilParts(now); R.time = `${pad(p.H)}:${pad(p.M - p.M % 5)}`; R.span = 24; R.i = 0; }
+    else if (v === "past") { R.mode = "past"; R.preset = "past"; }
+    else { R.mode = "live"; R.preset = ""; }
+    render(); radarStart();
+  }
+  function floatBar() {
+    const R = S.radar, day = R.mode === "past" && R.preset === "day";
+    const bar = h("div", { class: "wx-fl" },
+      h("div", { class: "r1" },
+        h("button", { class: "rnd", id: "wx-fplay", type: "button", "aria-label": "הפעלה", onclick: () => radarPlay(!R.play) }),
+        h("div", { class: "tt" }, h("b", {}, "מכ״ם גשם"), h("small", { id: "wx-ftm" }, "טוען…")),
+        h("div", { class: "seg" },
+          h("button", { type: "button", "aria-pressed": String(R.mode === "live"), onclick: () => radarRange("live") }, "שעתיים"),
+          h("button", { type: "button", "aria-pressed": String(day), onclick: () => radarRange("day") }, "24 שע׳"))),
+      h("input", { type: "range", id: "wx-fpos", min: "0", max: "0", value: "0", "aria-label": "זמן", oninput: e => { radarPlay(false); radarShow(+e.target.value); } }),
+      h("div", { class: "ends" }, h("span", { id: "wx-f0" }), h("span", { id: "wx-f1" })));
+    bar.querySelector(".rnd").innerHTML = R.play ? PAUSE : PLAY;
+    return bar;
+  }
+  // tiny rain-rate key next to the floating bar (the full legend is in the sheet)
+  const lgf = h("div", { id: "wx-lgf", class: "glass" }, h("div", { class: "st" }, ...RADAR_SCALE.map(x => h("span", { style: `background:${x[1]}` }))),
+    h("div", { class: "nm" }, ...["0.1", "2", "13", "50", "מ״מ/ש׳"].map(t => h("span", {}, t))));
+  document.body.append(lgf);
+  function syncFloat() {
+    const on = S.open && S.tab === "radar", shown = panel.classList.contains("open");
+    lgf.classList.toggle("on", on && (!shown || panel.dataset.sheet === "peek"));
+    lgf.classList.toggle("low", on && !shown);
+  }
   function radarStop() { radarPlay(false); clearInterval(S.radar.refresh); S.radar.refresh = null; S.radar.token++; radarImg.style.display = "none"; satHide(); }
   function radarStart() {
     radarStop();
@@ -309,12 +370,8 @@
       h("div", { class: "tm", id: "wx-rtm" }, "—"));
     ctl.firstChild.innerHTML = PLAY;
     const mode = h("div", { class: "chips" },
-      ...[["live", "עכשיו (שעתיים)"], ["day", "24 השעות האחרונות"], ["past", "תאריך ושעה אחרים…"]].map(([v, t]) => h("button", { class: "chip", type: "button", "aria-pressed": String(R.mode === v || (v === "day" && R.mode === "past" && R.preset === "day")), onclick: () => {
-        if (v === "day") { const now = Date.now(); R.mode = "past"; R.preset = "day"; R.date = ilDate(now); const p = ilParts(now); R.time = `${pad(p.H)}:${pad(p.M - p.M % 5)}`; R.span = 24; R.i = 0; }
-        else if (v === "past") { R.mode = "past"; R.preset = "past"; }
-        else { R.mode = "live"; R.preset = ""; }
-        render(); radarStart();
-      } }, t)));
+      ...[["live", "עכשיו (שעתיים)"], ["day", "24 השעות האחרונות"], ["past", "תאריך ושעה אחרים…"]].map(([v, t]) => h("button", { class: "chip", type: "button",
+        "aria-pressed": String(v === "day" ? R.mode === "past" && R.preset === "day" : v === "past" ? R.mode === "past" && R.preset !== "day" : R.mode === "live"), onclick: () => radarRange(v) }, t)));
     body.append(ctl, h("div", { id: "wx-rst", class: "empty", style: "padding:0 0 4px" }), h("div", { id: "wx-sst", class: "sat-st" }), mode);
     if (R.mode === "past" && R.preset !== "day") {
       const go = () => { R.i = 0; radarStart(); };
@@ -919,11 +976,13 @@
   const panel = h("div", { class: "tp wxp glass", id: "wxp", role: "dialog", "aria-label": "מזג אוויר" });
   document.body.append(panel);
   const ORDER = ["peek", "half", "full"];
-  const sheet = s => { panel.dataset.sheet = s; };
+  const phone = matchMedia("(max-width: 640px)");
+  const sheet = s => { panel.dataset.sheet = s; syncFloat(); };
+  const restSheet = () => phone.matches ? (S.tab === "radar" ? "peek" : "half") : "full";   // the radar rests as the floating bar
   // phones: the sheet follows the finger and settles on the nearest stop; pulled below the lowest stop it hides (the layer stays)
   HF.sheetDrag(panel, { get: () => panel.dataset.sheet || "half", set: sheet, scroller: () => panel.querySelector(".tp-b"),
     dismiss: () => { minimize(); HF.syncQuick(); },
-    stops: () => { const i = HF.safeInset(); return { peek: 178 + i.bottom, half: innerHeight * .46, full: innerHeight - 70 - i.top }; } });
+    stops: () => { const i = HF.safeInset(); return { peek: S.tab === "radar" ? 126 : 178 + i.bottom, half: innerHeight * .46, full: innerHeight - 70 - i.top }; } });
 
   function render() {
     const scrollY = panel.querySelector(".tp-b")?.scrollTop || 0;
@@ -938,7 +997,10 @@
     const tabs = h("div", { class: "seg tabs" }, ...TABS.map(([v, t]) =>
       h("button", { type: "button", "aria-pressed": String(S.tab === v), onclick: () => v === "flood" ? toFlood() : setTab(v) }, t)));
     const body = h("div", { class: "tp-b" });
-    panel.replaceChildren(h("button", { class: "grab", type: "button", "aria-label": "הגדלה / הקטנה", onclick: () => { const i = ORDER.indexOf(panel.dataset.sheet || "half"); sheet(ORDER[(i + 1) % 3]); } }), head, tabs, body);
+    panel.classList.toggle("rdr", S.tab === "radar");
+    panel.replaceChildren(h("button", { class: "grab", type: "button", "aria-label": "הגדלה / הקטנה", onclick: () => { const i = ORDER.indexOf(panel.dataset.sheet || "half"); sheet(ORDER[(i + 1) % 3]); } }),
+      ...(S.tab === "radar" ? [floatBar()] : []), head, tabs, body);
+    syncFloat();
     if (S.tab === "radar") renderRadar(body); else if (S.tab === "hist") renderHist(body); else renderFc(body);
     if (S.tab === "radar" && S.radar.frames.length) { radarUI(); radarShow(S.radar.i); }
     body.scrollTop = scrollY;
@@ -947,6 +1009,8 @@
     if (v === S.tab) return;
     S.tab = v; S.tok = (S.tok || 0) + 1;
     fcPlay(false);
+    S.hid = false;
+    if (phone.matches) { if (v === "radar") panel.dataset.sheet = "peek"; else if (panel.dataset.sheet === "peek") panel.dataset.sheet = "half"; }
     if (v === "radar") { hideField(); render(); radarStart(); }
     else { radarStop(); render(); }
     store.set("hf_wx_tab", v);
@@ -959,19 +1023,19 @@
     if (S.open && tab && tab !== S.tab) { setTab(tab); if (S.min) restore(); return; }   // other chip: switch the window
     HF.closeCard(); HF.toggleLayers(false); window.HFPlanner?.close?.();
     window.HFFlood?.minimize?.();   // one window at a time (the flood lines stay on the map)
-    S.open = true; S.min = false; panel.classList.add("open"); btn.setAttribute("aria-expanded", "true");
+    S.open = true; S.min = false; S.hid = false; panel.classList.add("open"); btn.setAttribute("aria-expanded", "true");
     if (tab) S.tab = tab; else S.tab = store.get("hf_wx_tab") || "radar";
-    sheet(matchMedia("(max-width: 640px)").matches ? (HF.inheritSheet || "half") : "full"); HF.inheritSheet = null;   // a tab switch keeps the height
+    sheet(phone.matches ? (HF.inheritSheet || restSheet()) : "full"); HF.inheritSheet = null;   // a tab switch keeps the height
     render();
     if (S.tab === "radar") radarStart();
   }
   // X = hide the window only; the radar / forecast stays on the map until its quick-bar chip is tapped
-  function minimize() { if (!S.open) return; S.min = true; panel.classList.remove("open"); clearPoint(); }
-  function restore() { if (!S.open) return; window.HFFlood?.minimize?.(); HF.closeCard(); S.min = false; panel.classList.add("open"); sheet(matchMedia("(max-width: 640px)").matches ? "half" : "full"); }
+  function minimize() { if (!S.open) return; S.min = true; S.hid = false; panel.classList.remove("open"); clearPoint(); syncFloat(); }
+  function restore() { if (!S.open) return; window.HFFlood?.minimize?.(); HF.closeCard(); S.min = false; S.hid = false; panel.classList.add("open"); sheet(restSheet()); }
   function close() {
-    S.open = false; S.min = false; S.tok = (S.tok || 0) + 1;
+    S.open = false; S.min = false; S.hid = false; S.tok = (S.tok || 0) + 1;
     panel.classList.remove("open"); btn.setAttribute("aria-expanded", "false");
-    radarStop(); fcPlay(false); hideField(); clearPoint();
+    radarStop(); fcPlay(false); hideField(); clearPoint(); syncFloat();
   }
   function clearPoint() { S.pt = null; S.marker?.remove(); S.marker = null; }
   function pick(ll, fly) {
@@ -991,6 +1055,15 @@
     get min() { return !!S.min; },
     get tab() { return S.tab; },
     // a tap on the map while the panel is open picks the point (rain history / model comparison there)
-    mapClick(ll) { if (!S.open || S.min) return false; if (S.tab !== "radar") pick(ll); return true; },
+    // radar on a phone, like a weather app: a tap on the map hides the floating bar, the next tap brings it back; from the open sheet it folds back to the bar
+    mapClick(ll) {
+      if (!S.open || S.min) return false;
+      if (S.tab !== "radar") { pick(ll); return true; }
+      if (!phone.matches) return true;
+      if (S.hid) { S.hid = false; panel.classList.add("open"); }
+      else if (panel.dataset.sheet === "peek") { S.hid = true; panel.classList.remove("open"); }
+      else { sheet("peek"); return true; }
+      syncFloat(); return true;
+    },
   };
 })();
