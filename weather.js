@@ -16,9 +16,7 @@
   const RADAR_SCALE = [[0.1, "#0165ef"], [0.2, "#00c3c9"], [0.7, "#00a09b"], [1.2, "#008c4d"], [2, "#00b02c"], [4, "#01d31c"], [6, "#12f218"], [9, "#7cff21"],
     [13, "#fefd19"], [18, "#ffcf00"], [24, "#ffa800"], [30, "#ff7d01"], [40, "#fb3f00"], [50, "#e10a12"], [100, "#d00078"], [200, "#ff00fe"]];
   const MODELS = [
-    ["ecmwf_ifs", "ECMWF", "EC", "אירופי", "#0b6bcb"], ["icon_seamless", "ICON", "ICON", "גרמני", "#dc2626"], ["gfs_seamless", "GFS", "GFS", "אמריקאי", "#15803d"],
-    ["ukmo_seamless", "UKMO", "UK", "בריטי", "#9333ea"], ["meteofrance_seamless", "ARPEGE", "FR", "צרפתי", "#ea580c"], ["gem_seamless", "GEM", "GEM", "קנדי", "#0e7490"],
-    ["jma_seamless", "JMA", "JMA", "יפני", "#be185d"]];
+    ["ecmwf_ifs", "ECMWF", "EC", "אירופי", "#0b6bcb"], ["icon_seamless", "ICON", "ICON", "גרמני", "#dc2626"], ["gfs_seamless", "GFS", "GFS", "אמריקאי", "#15803d"]];
   // rain colours = the IMS radar colour bar, so the maps read like the ones on ims.gov.il
   const RAIN_COLORS = RADAR_SCALE.map(x => x[1]);
   const SCALES = {
@@ -738,7 +736,7 @@
     const seg = h("div", { class: "seg", style: "margin:2px 0 8px" },
       ...[["day", "לפי יום"], ["3h", "כל 3 שעות"]].map(([v, t]) => h("button", { type: "button", "aria-pressed": String(C.mode === v), onclick: () => { C.mode = v; fcPlay(false); render(); } }, t)));
     body.append(seg);
-    const box = h("div", {}, h("div", { class: "empty" }, SPIN(), " טוען 7 מודלים…"));
+    const box = h("div", {}, h("div", { class: "empty" }, SPIN(), ` טוען ${MODELS.length} מודלים…`));
     body.append(box);
     const tok = S.tok = (S.tok || 0) + 1;
     let g, F;
