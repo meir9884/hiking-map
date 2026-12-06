@@ -147,9 +147,7 @@
     const x = el("button", "close"); x.type = "button"; x.style.position = "static"; x.setAttribute("aria-label", "הסתרת החלון (השכבה נשארת)");
     x.innerHTML = '<svg viewBox="0 0 14 14" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l10 10M12 2 2 12"/></svg>';
     x.onclick = () => { minimize(); window.HF?.syncQuick?.(); };
-    const off = el("button", "off-btn", "כיבוי"); off.type = "button"; off.title = "הורדת השיטפונות מהמפה";
-    off.onclick = () => { $("flood").checked = false; $("flood").dispatchEvent(new Event("change")); window.HF?.syncQuick?.(); };
-    const top = el("div", "fl-top"); top.append(t, off, x);
+    const top = el("div", "fl-top"); top.append(t, x);
     return top;
   }
   function renderPanel(list) {
@@ -441,7 +439,7 @@
   async function setOn(on) {
     F.on = on; F.min = false;
     if (!on) { hide(); panel?.classList.remove("open"); return; }
-    closeCard(); toggleLayers(false); window.HFWeather?.minimize?.();   // one window at a time
+    closeCard(); toggleLayers(false);
     if (F.mode === "hist") return renderHist();
     ensurePanel(); panel.replaceChildren(tabs(), el("div", "empty", "מחשב סיכון לשיטפונות לפי תחזית הגשם…")); panel.classList.add("open");
     try {
@@ -455,5 +453,5 @@
     }
   }
   function minimize() { if (F.on) { F.min = true; panel?.classList.remove("open"); } }
-  window.HFFlood = { setOn, minimize, get on() { return F.on; }, get min() { return F.min; }, restore() { if (F.on) { window.HFWeather?.minimize?.(); closeCard(); F.min = false; ensurePanel().classList.add("open"); } }, reachAt: i => res?.reaches[i] };
+  window.HFFlood = { setOn, minimize, get on() { return F.on; }, get min() { return F.min; }, restore() { if (F.on) { F.min = false; ensurePanel().classList.add("open"); } }, reachAt: i => res?.reaches[i] };
 })();
