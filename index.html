@@ -130,6 +130,7 @@ button { cursor: pointer; }
 .znote.mil { background: #fdecec; color: #991b1b; }
 .znote.nr { background: #eaf7ee; color: #166534; }
 .ctools { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+.chip[hidden] { display: none; }
 .chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 11px; font-size: 12px; font-weight: 500; color: var(--ink); text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
 .chip.waze { background: #33ccff; border-color: #33ccff; color: #0b2540; }
 .chip.go { background: var(--ink); border-color: var(--ink); color: #fff; }
@@ -709,8 +710,10 @@ function clearSel() {
 const DEST = { "ים המלח": "מתנקז לים המלח", "הים התיכון": "מתנקז לים התיכון", "מפרץ אילת": "מתנקז למפרץ אילת", "ממשיך מחוץ לאזור המפה": "ממשיך מחוץ לאזור המפה" };
 const wazeUrl = ll => `https://waze.com/ul?ll=${ll.lat.toFixed(6)},${ll.lng.toFixed(6)}&navigate=yes`;
 const gmapsUrl = ll => `https://www.google.com/maps/dir/?api=1&destination=${ll.lat.toFixed(6)},${ll.lng.toFixed(6)}`;
-function openCard({ kind, name, en, ar, meta, list, ll }) {
-  current = { ll, list, name };
+function openCard({ kind, name, en, ar, meta, list, ll, nav }) {
+  current = { ll, list, name, kind, en, meta, nav: !!nav };
+  // navigation / coordinates only make sense for a point (a spring, a parking lot, a long-press spot), not for a whole basin, stream or trail
+  for (const id of ["c-waze", "c-gmaps", "c-copy", "c-trip"]) $(id).hidden = !nav;
   if (ll) { $("c-waze").href = wazeUrl(ll); $("c-gmaps").href = gmapsUrl(ll); }
   $("c-kind").textContent = kind;
   $("c-name").textContent = name;
@@ -802,10 +805,95 @@ $("c-copy").addEventListener("click", async e => {
   try { await navigator.clipboard.writeText(locText()); flash(e.target, "הועתק"); } catch { flash(e.target, "ההעתקה נכשלה"); }
 });
 $("c-trip").addEventListener("click", () => { if (current?.ll) window.HFPlanner?.open({ dest: { name: current.name, lat: +current.ll.lat.toFixed(6), lng: +current.ll.lng.toFixed(6) } }); });
+// share: a picture of what is on the map (the basin, stream, trail or spot) with its details, plus a link back to this view
+function snapMap() {   // the WebGL canvas is only readable inside a render callback
+  return new Promise(res => { map.once("render", () => { try { const c = document.createElement("canvas"), m = map.getCanvas(); c.width = m.width; c.height = m.height; c.getContext("2d").drawImage(m, 0, 0); res(c); } catch { res(null); } }); map.triggerRepaint(); });
+}
+async function shareImage() {
+  const W = 1080, MH = 820, PAD = 64, FONT = '"Heebo", system-ui, sans-serif';
+  await document.fonts?.ready;
+  const shot = await snapMap();
+  const cur = current, zone = $("c-zone").textContent;
+  const items = (cur.list || []).slice(0, 5);
+  const draw = (ctx, real) => {   // one pass to measure, one to draw
+    let y = MH + 20;
+    const text = (t, size, color, weight = 400, maxW = W - 2 * PAD) => {   // y is the top of the line
+      let sz = size; ctx.font = `${weight} ${sz}px ${FONT}`;
+      while (ctx.measureText(t).width > maxW && sz > size * 0.6) { sz -= 2; ctx.font = `${weight} ${sz}px ${FONT}`; }
+      y += sz;
+      if (real) { ctx.fillStyle = color; ctx.fillText(t, W - PAD, y); }
+      y += sz * 0.4;
+    };
+    ctx.direction = "rtl"; ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
+    text(cur.kind, 34, "#0b6bcb", 700);
+    text(cur.name, 68, "#1d1d1f", 800);
+    if (cur.en) text(cur.en, 32, "#6b6b70", 400);
+    if (cur.meta) { y += 6; text(cur.meta, 36, "#33333a", 500); }
+    if (items.length) {
+      y += 22; text("הנחלים הארוכים באגן", 30, "#6b6b70", 600); y += 34;
+      for (const [n, km] of items) {
+        if (real) {
+          ctx.font = `500 34px ${FONT}`; ctx.fillStyle = "#1d1d1f"; ctx.textAlign = "right"; ctx.fillText(n, W - PAD - 30, y);
+          ctx.fillStyle = "#4f9be0"; ctx.beginPath(); ctx.arc(W - PAD - 9, y - 11, 7, 0, 7); ctx.fill();
+          ctx.font = `400 32px ${FONT}`; ctx.fillStyle = "#6b6b70"; ctx.textAlign = "left"; ctx.fillText((km < 10 ? km.toFixed(1) : Math.round(km)) + " ק״מ", PAD, y); ctx.textAlign = "right";
+        }
+        y += 52;
+      }
+      y -= 34;
+    }
+    if (zone) { y += 18; text(zone.length > 70 ? zone.slice(0, zone.indexOf(".") + 1 || 70) : zone, 30, "#b3261e", 500); }
+    y += 40;
+    if (real) {
+      ctx.strokeStyle = "#e6e3da"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(PAD, y - 34); ctx.lineTo(W - PAD, y - 34); ctx.stroke();
+      ctx.font = `700 28px ${FONT}`; ctx.fillStyle = "#1d1d1f"; ctx.fillText("מפת שטח ואגני ניקוז", W - PAD, y + 4);
+      ctx.font = `400 26px ${FONT}`; ctx.fillStyle = "#6b6b70"; ctx.textAlign = "left"; ctx.direction = "ltr"; ctx.fillText("meir9884.github.io/hiking-map", PAD, y + 4);
+    }
+    return y + 50;
+  };
+  const H = Math.max(1200, Math.ceil(draw(document.createElement("canvas").getContext("2d"), false)));
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#fbfaf6"; ctx.fillRect(0, 0, W, H);
+  if (shot) {   // crop the middle of the map to the picture's frame
+    const a = W / MH, sw = Math.min(shot.width, shot.height * a), sh = sw / a, sx = (shot.width - sw) / 2, sy = (shot.height - sh) / 2;
+    ctx.drawImage(shot, sx, sy, sw, sh, 0, 0, W, MH);
+    if (cur.nav && cur.ll) {   // a pin on the spot
+      const k = shot.width / map.getCanvas().clientWidth, p = map.project(cur.ll), x = (p.x * k - sx) * W / sw, y = (p.y * k - sy) * MH / sh;
+      if (x > 0 && x < W && y > 0 && y < MH) {
+        ctx.fillStyle = "#0b6bcb"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 6;
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.bezierCurveTo(x - 34, y - 48, x - 30, y - 86, x, y - 86); ctx.bezierCurveTo(x + 30, y - 86, x + 34, y - 48, x, y); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x, y - 60, 11, 0, 7); ctx.fill();
+      }
+    }
+    const g = ctx.createLinearGradient(0, MH - 60, 0, MH); g.addColorStop(0, "rgba(251,250,246,0)"); g.addColorStop(1, "#fbfaf6");
+    ctx.fillStyle = g; ctx.fillRect(0, MH - 60, W, 60);
+  }
+  draw(ctx, true);
+  return new Promise(res => c.toBlob(res, "image/jpeg", 0.9));
+}
+function shareText() {
+  const cur = current; if (!cur) return "";
+  const lines = [`${cur.kind}: ${cur.name}`];
+  if (cur.meta) lines.push(cur.meta);
+  if (cur.nav && cur.ll) { const [x, y] = toITM.forward([cur.ll.lng, cur.ll.lat]); lines.push(`ITM ${Math.round(x)} / ${Math.round(y)} · ${cur.ll.lat.toFixed(5)}, ${cur.ll.lng.toFixed(5)}`, `Waze: ${wazeUrl(cur.ll)}`); }
+  return lines.join("\n");
+}
 $("c-share").addEventListener("click", async e => {
-  const text = locText();
-  if (navigator.share) { try { await navigator.share({ title: $("c-name").textContent, text }); } catch {} return; }
-  try { await navigator.clipboard.writeText(text); flash(e.target, "הועתק"); } catch {}
+  if (!current) return;
+  const btn = e.currentTarget, old = btn.textContent; btn.textContent = "מכין תמונה…"; btn.disabled = true;
+  const url = location.href.split("?")[0], text = shareText(), title = current.name;
+  try {
+    const blob = await shareImage();
+    const file = blob && new File([blob], (current.name || "map").replace(/[\\/:*?"<>|]/g, "") + ".jpg", { type: "image/jpeg" });
+    if (file && navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title, text: text + "\n" + url }); }
+    else if (navigator.share) { await navigator.share({ title, text, url }); }
+    else if (file) {   // computer without a share sheet: save the picture and copy the text + link
+      const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      try { await navigator.clipboard.writeText(text + "\n" + url); } catch {}
+      btn.textContent = "התמונה נשמרה"; btn.disabled = false; setTimeout(() => btn.textContent = old, 1600); return;
+    }
+  } catch {}
+  btn.textContent = old; btn.disabled = false;
 });
 function setTab(t) {
   for (const b of $("c-tabs").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.t === t));
@@ -865,11 +953,11 @@ function selectPoi(p, ll) {
   clearSel();
   const c = POI[p.c] || POI.attraction, bits = [c.he];
   if (p.ele) bits.push(`${fmt(p.ele)} מ׳`);
-  openCard({ kind: c.he, name: p.name || c.he, en: p.en, ar: p.ar, meta: p.ele ? `גובה ${fmt(p.ele)} מ׳` : "", ll });
+  openCard({ kind: c.he, name: p.name || c.he, en: p.en, ar: p.ar, meta: p.ele ? `גובה ${fmt(p.ele)} מ׳` : "", ll, nav: true });
 }
 function selectPlace(kind, name, addr, c) {
   clearSel();
-  openCard({ kind, name, meta: addr || "", ll: { lng: c[0], lat: c[1] } });
+  openCard({ kind, name, meta: addr || "", ll: { lng: c[0], lat: c[1] }, nav: true });
 }
 let trailSel = -1;
 function highlightTrail(id) { trailSel = id ?? -1; }   // no halo on the map: the card is enough
@@ -886,7 +974,7 @@ function selectPoint(ll) {
     .filter(f => f.sourceLayer === "place" && (f.properties["name:he"] || f.properties.name))
     .map(f => { const c = map.project(f.geometry.coordinates); return { f, d: Math.hypot(c.x - pt.x, c.y - pt.y) }; }).sort((a, b) => a.d - b.d)[0];
   const [x, y] = toITM.forward([ll.lng, ll.lat]);
-  openCard({ kind: "תחזית מזג אוויר", name: near ? "ליד " + (near.f.properties["name:he"] || near.f.properties.name) : "נקודה במפה", meta: `ITM ${Math.round(x)} · ${Math.round(y)}`, ll });
+  openCard({ kind: "תחזית מזג אוויר", name: near ? "ליד " + (near.f.properties["name:he"] || near.f.properties.name) : "נקודה במפה", meta: `ITM ${Math.round(x)} · ${Math.round(y)}`, ll, nav: true });
 }
 
 async function highlightStream(name, fit) {
