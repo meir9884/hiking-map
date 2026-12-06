@@ -165,7 +165,15 @@ body.routing .quick { display: none; }
 .fl-legend i, .fl-list i { width: 11px; height: 11px; border-radius: 50%; flex: none; display: inline-block; }
 .fl-legend i.weak, .fl-list i.weak { background: repeating-linear-gradient(90deg, #f3d36b 0 3px, transparent 3px 5px); border: 1px solid #e9b308; }
 .fl-share { margin-top: 10px; }
-.fl-tabs { margin: 14px 18px 0; }
+.fl-top { display: flex; align-items: center; gap: 8px; margin: 14px 18px 0; }
+.fl-top .fl-tabs { margin: 0; flex: 1; }
+.fl-top .close { flex: none; }
+/* window hidden with X, layer still on: a small pill brings the window back */
+.reopen { position: absolute; z-index: 4; left: 50%; transform: translateX(-50%); bottom: calc(40px + env(safe-area-inset-bottom)); display: flex; gap: 8px; }
+.reopen[hidden] { display: none; }
+.reopen button { display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px; border-radius: 999px; border: 1px solid #0b6bcb; background: rgba(255,255,255,.94);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); color: #0b6bcb; font: inherit; font-size: 13.5px; font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,.16); white-space: nowrap; cursor: pointer; }
+.reopen button svg { width: 14px; height: 14px; }
 .fl-tabs button { flex: 1; }
 .fl-sub { margin-top: 6px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
 .fl-list .fl-rep { color: #b91c1c; font-weight: 600; }
@@ -317,6 +325,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   </button>
 </div>
 
+<div class="reopen" id="reopen" hidden></div>
 <div class="quick" id="quick" aria-label="קיצורים">
   <button class="glass" type="button" data-q="basins" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M4 6l6-2 6 3 4-1v12l-4 2-6-3-6 2z"/><path d="M10 4v13M16 7v13" opacity=".6"/></svg>אגני ניקוז</button>
   <button class="glass" type="button" data-q="radar" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M7 15.5a4.5 4.5 0 1 1 1.1-8.86A5.5 5.5 0 0 1 18.5 9a3.5 3.5 0 0 1-.5 6.97"/><path d="M8 18.5l-1 2M12 18.5l-1 2M16 18.5l-1 2"/></svg>מכ״ם</button>
@@ -329,7 +338,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="rec"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="3.6" fill="#dc2626"/></svg>הקלטת מסלול</button>
   <button type="button" data-t="trip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17v2M17.5 17v2M4 13l1.6-4.6A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.4L20 13v4H4z"/></svg>נסיעה משותפת</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
-  <div class="ver">גרסה 38</div>
+  <div class="ver">גרסה 39</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -388,7 +397,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <div class="status" id="off-status"></div>
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
-  <div class="ver">גרסה 38</div>
+  <div class="ver">גרסה 39</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -899,7 +908,7 @@ function openCard({ kind, name, en, ar, meta, list, ll, nav }) {
   $("card").classList.add("open"); setSheet("half");
   hideHint();
 }
-function closeCard() { clearSel(); current = null; $("card").classList.remove("open"); if (window.HFFlood?.on) $("flood-panel")?.classList.add("open"); }
+function closeCard() { clearSel(); current = null; $("card").classList.remove("open"); if (window.HFFlood?.on && !window.HFFlood.min) $("flood-panel")?.classList.add("open"); }
 
 // ---- mobile bottom sheet for the card ----
 const mobile = matchMedia("(max-width: 640px)");
@@ -1762,7 +1771,25 @@ function syncQuick() {
   q("radar").setAttribute("aria-pressed", String(!!(wx?.isOpen() && wx.tab === "radar")));
   q("fc").setAttribute("aria-pressed", String(!!(wx?.isOpen() && wx.tab === "fc")));
   q("flood").setAttribute("aria-pressed", String($("flood").checked));
+  // X hid a window but its layer is still on: offer to bring the window back
+  const fl = window.HFFlood, items = [];
+  if (wx?.isOpen() && wx.min) items.push(["wx", wx.tab === "radar" ? "חלון המכ״ם" : wx.tab === "fc" ? "חלון התחזית" : "חלון מזג האוויר"]);
+  if (fl?.on && fl.min) items.push(["flood", "חלון השיטפונות"]);
+  const box = $("reopen"), key = items.map(x => x.join(":")).join("|");
+  if (box.dataset.k !== key) {
+    box.dataset.k = key;
+    box.replaceChildren(...items.map(([k, t]) => { const b = document.createElement("button"); b.type = "button"; b.dataset.k = k;
+      b.innerHTML = '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l4-4 4 4"/></svg>'; b.append(t); return b; }));
+  }
+  box.hidden = !items.length;
 }
+$("reopen").addEventListener("click", e => {
+  const k = e.target.closest("button")?.dataset.k; if (!k) return;
+  // one window at a time: bringing one back hides the other (its layer stays)
+  if (k === "wx") { window.HFFlood?.minimize(); window.HFWeather?.restore(); }
+  else { window.HFWeather?.minimize(); window.HFFlood?.restore(); }
+  syncQuick();
+});
 $("quick").addEventListener("click", e => {
   const k = e.target.closest("button")?.dataset.q; if (!k) return;
   toggleTools(false);
@@ -2185,7 +2212,7 @@ function tilesFor(b, z0, z1) {
 }
 // everything besides map tiles that the page needs with no network: data, scripts, fonts for labels, icons
 function offlineExtras() {
-  const urls = ["./", "index.html", "planner.js?v=19", "flood.js?v=2", "weather.js?v=5", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
+  const urls = ["./", "index.html", "planner.js?v=19", "flood.js?v=3", "weather.js?v=6", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
     ...["streams", "basins_main", "basins_main_labels", "basins_sub", "basins_sub_labels", "pois", "trails", "zones", "meet", "parking", "flood"].map(n => `data/${n}.js`)];
   for (const sc of document.querySelectorAll("script[src], link[rel=stylesheet][href]")) urls.push(sc.src || sc.href);
   const st = map.getStyle(), gl = st?.glyphs;
@@ -2264,14 +2291,14 @@ map.on("move", () => { if (!matchMedia("(hover: hover)").matches) showCoords(map
 map.on("load", () => { showCoords(map.getCenter()); document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"); });
 
 // small API for the trip planner (planner.js)
-window.HF = { fitPad, map, store, getJSON, $, mobile, hebDate, snapMap, datePill, loadData, buildIndex, parseCoords, SYS_HE, fitTo, closeCard, toggleLayers, alertHint, wazeUrl, gmapsUrl, norm, emptyFC,
+window.HF = { syncQuick, fitPad, map, store, getJSON, $, mobile, hebDate, snapMap, datePill, loadData, buildIndex, parseCoords, SYS_HE, fitTo, closeCard, toggleLayers, alertHint, wazeUrl, gmapsUrl, norm, emptyFC,
   hint(msg, ms = 3000) { const h = $("hint"); h.classList.remove("err"); h.textContent = msg; h.classList.add("show"); if (ms) setTimeout(hideHint, ms); },
   hideHint };
 }
 </script>
 <script src="planner.js?v=19"></script>
-<script src="flood.js?v=2"></script>
-<script src="weather.js?v=5"></script>
+<script src="flood.js?v=3"></script>
+<script src="weather.js?v=6"></script>
 <script>document.getElementById("wx-open")?.addEventListener("click", () => window.HFWeather?.open("radar"));</script>
 </body>
 </html>

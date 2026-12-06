@@ -25,7 +25,7 @@
   const soak = (lat, lon) => lat < 31.15 || (lon > 35.22 && lat < 31.95) || (lon > 35.45 && lat < 32.5) ? 6 : lat < 31.6 ? 14 : 28;
 
   let data = null, grid = null, res = null, busy = null;
-  const F = { on: false, mode: "fc", day: null };
+  const F = { on: false, min: false, mode: "fc", day: null };
 
   async function loadGrid() {
     if (grid) return grid;
@@ -143,14 +143,17 @@
       b.onclick = () => { if (F.mode !== v) { F.mode = v; F.day = null; show(); } };
       t.append(b);
     }
-    return t;
+    // X = hide the window only; the risk lines stay on the map until the "שיטפונות" chip is tapped
+    const x = el("button", "close"); x.type = "button"; x.style.position = "static"; x.setAttribute("aria-label", "הסתרת החלון (השכבה נשארת)");
+    x.innerHTML = '<svg viewBox="0 0 14 14" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l10 10M12 2 2 12"/></svg>';
+    x.onclick = () => { minimize(); window.HF?.syncQuick?.(); };
+    const top = el("div", "fl-top"); top.append(t, x);
+    return top;
   }
   function renderPanel(list) {
     const p = ensurePanel(); p.replaceChildren(tabs());
     const hd = el("header");
-    const close = el("button", "close"); close.setAttribute("aria-label", "סגירה"); close.innerHTML = '<svg viewBox="0 0 14 14" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l10 10M12 2 2 12"/></svg>';
-    close.onclick = () => { $("flood").checked = false; $("flood").dispatchEvent(new Event("change")); };
-    hd.append(el("div", "kind", "סיכון לשיטפונות · 3 ימים"), el("h2", "", list.filter(x => !x.weak).length ? `${list.filter(x => !x.weak).length} נחלים עלולים לזרום` : "אין סיכון משמעותי"), el("div", "fl-date", res.when), close);
+    hd.append(el("div", "kind", "סיכון לשיטפונות · 3 ימים"), el("h2", "", list.filter(x => !x.weak).length ? `${list.filter(x => !x.weak).length} נחלים עלולים לזרום` : "אין סיכון משמעותי"), el("div", "fl-date", res.when));
     const lg = el("div", "fl-legend");
     for (const v of LV) { const s = el("span"); const i = el("i"); i.style.background = v.c; s.append(i, v.t); lg.append(s); }
     const w = el("span"); const iw = el("i", "weak"); w.append(iw, "מודל אחד בלבד"); lg.append(w);
@@ -175,7 +178,7 @@
     const src = el("div", "fl-src", `הערכה גסה לפי תחזית הגשם של ${MODELS.map(m => m[1]).join(", ")} (Open-Meteo) והשטח שמתנקז לכל קטע. זו לא תחזית שיטפונות רשמית: בדקו התרעות של השירות המטאורולוגי ורשות הטבע והגנים לפני יציאה.`);
     if (res.fc.stale) src.prepend(el("b", "", "אין רשת, מוצגת תחזית שמורה. "));
     p.append(src);
-    p.classList.add("open");
+    if (!F.min) p.classList.add("open");
   }
 
   // ---------- share picture ----------
@@ -336,7 +339,7 @@
   }
 
   async function renderHist() {
-    const p = ensurePanel(); p.replaceChildren(tabs(), el("div", "empty", "מחשב את ימי הזרימה מאז נובמבר 2025…")); p.classList.add("open");
+    const p = ensurePanel(); p.replaceChildren(tabs(), el("div", "empty", "מחשב את ימי הזרימה מאז נובמבר 2025…")); if (!F.min) p.classList.add("open");
     hide();
     let days;
     try { days = await (H.busy ??= histDays().finally(() => { H.busy = null; })); } catch (e) { console.warn(e); p.replaceChildren(tabs(), el("div", "empty", "לא הצלחתי לטעון את ארכיון הגשם. בדקו חיבור לרשת ונסו שוב.")); return; }
@@ -434,7 +437,7 @@
 
   // ---------- on / off ----------
   async function setOn(on) {
-    F.on = on;
+    F.on = on; F.min = false;
     if (!on) { hide(); panel?.classList.remove("open"); return; }
     closeCard(); toggleLayers(false);
     if (F.mode === "hist") return renderHist();
@@ -449,5 +452,6 @@
       panel.replaceChildren(tabs(), el("div", "empty", "לא הצלחתי לקבל את תחזית הגשם. בדקו חיבור לרשת ונסו שוב."));
     }
   }
-  window.HFFlood = { setOn, get on() { return F.on; }, reachAt: i => res?.reaches[i] };
+  function minimize() { if (F.on) { F.min = true; panel?.classList.remove("open"); } }
+  window.HFFlood = { setOn, minimize, get on() { return F.on; }, get min() { return F.min; }, restore() { if (F.on) { F.min = false; ensurePanel().classList.add("open"); } }, reachAt: i => res?.reaches[i] };
 })();
