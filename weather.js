@@ -967,6 +967,7 @@
   window.HFWeather = {
     open, close,
     isOpen: () => S.open,
+    get tab() { return S.tab; },
     // a tap on the map while the panel is open picks the point (rain history / model comparison there)
     mapClick(ll) { if (!S.open) return false; if (S.tab !== "radar") pick(ll); return true; },
   };

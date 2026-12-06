@@ -48,6 +48,27 @@ button { cursor: pointer; }
 .icon-btn svg { width: 19px; height: 19px; }
 .icon-btn[aria-expanded="true"] { background: var(--ink); color: #fff; }
 
+/* ---------- quick bar (the main things, one tap) + tools menu ---------- */
+#trip-btn, #wx-btn { display: none !important; }
+.maplibregl-ctrl-group:has(> .ctl-rec[aria-pressed="false"]), .maplibregl-ctrl-group:has(> .ctl-route[aria-pressed="false"]) { display: none; }
+.quick { position: absolute; z-index: 3; top: calc(64px + env(safe-area-inset-top)); right: 12px; width: min(380px, calc(100% - 24px));
+         display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; padding: 2px; }
+.quick::-webkit-scrollbar { display: none; }
+.quick button { flex: 1 0 auto; justify-content: center; height: 36px; padding: 0 8px; border-radius: 999px; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--ink);
+                display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.quick button svg { width: 15px; height: 15px; flex: none; }
+.quick button[aria-pressed="true"] { background: #0b6bcb; border-color: #0b6bcb; color: #fff; }
+body.routing .quick { display: none; }
+.tools { position: absolute; z-index: 5; top: calc(64px + env(safe-area-inset-top)); right: 12px; width: min(260px, calc(100% - 24px));
+         border-radius: 16px; padding: 8px; display: none; }
+.tools.open { display: block; animation: pop .16s ease-out; }
+.tools button { width: 100%; border: 0; background: none; font: inherit; font-size: 15px; text-align: right; padding: 11px 10px; border-radius: 10px;
+                display: flex; align-items: center; gap: 10px; color: var(--ink); }
+.tools button:hover { background: var(--water-soft); }
+.tools button svg { width: 18px; height: 18px; flex: none; color: var(--muted); }
+@media (min-width: 641px) { .card, body .tp { top: calc(112px + env(safe-area-inset-top)); } }   /* below the quick bar */
+.ver { margin-top: 10px; font-size: 11px; color: var(--muted); text-align: center; }
+
 /* ---------- layers popover ---------- */
 .layers { position: absolute; z-index: 4; top: calc(64px + env(safe-area-inset-top)); right: 12px; width: min(300px, calc(100% - 24px));
           border-radius: 16px; padding: 16px; display: none; max-height: calc(100% - 90px - env(safe-area-inset-top)); overflow-y: auto; }
@@ -265,9 +286,27 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button class="icon-btn glass" id="trip-btn" title="נסיעה משותפת" aria-label="נסיעה משותפת">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17v2M17.5 17v2M4 13l1.6-4.6A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.4L20 13v4H4z"/><circle cx="8" cy="14" r=".9" fill="currentColor"/><circle cx="16" cy="14" r=".9" fill="currentColor"/></svg>
   </button>
+  <button class="icon-btn glass" id="tools-btn" aria-expanded="false" aria-controls="tools" title="כלים: מסלול, הקלטה, נסיעה משותפת" aria-label="כלים">
+    <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg>
+  </button>
   <button class="icon-btn glass" id="layers-btn" aria-expanded="false" aria-controls="layers" title="שכבות">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/><path d="m2 18 10 5 10-5" opacity=".5"/></svg>
   </button>
+</div>
+
+<div class="quick" id="quick" aria-label="קיצורים">
+  <button class="glass" type="button" data-q="basins" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M4 6l6-2 6 3 4-1v12l-4 2-6-3-6 2z"/><path d="M10 4v13M16 7v13" opacity=".6"/></svg>אגני ניקוז</button>
+  <button class="glass" type="button" data-q="radar" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M7 15.5a4.5 4.5 0 1 1 1.1-8.86A5.5 5.5 0 0 1 18.5 9a3.5 3.5 0 0 1-.5 6.97"/><path d="M8 18.5l-1 2M12 18.5l-1 2M16 18.5l-1 2"/></svg>מכ״ם</button>
+  <button class="glass" type="button" data-q="fc" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 19h16"/><path d="M5 15l4-5 4 3 6-7"/></svg>תחזית</button>
+  <button class="glass" type="button" data-q="flood" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 9c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M3 14c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M3 19c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0"/></svg>שיטפונות</button>
+</div>
+
+<div class="tools glass" id="tools" role="menu" aria-label="כלים">
+  <button type="button" data-t="route"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="3.5" cy="12.5" r="1.8"/><circle cx="12.5" cy="3.5" r="1.8"/><path d="M5 11.5c3-1 1.5-4.5 4-6.5 1-.8 1.5-1 2-1.2"/></svg>ציור מסלול</button>
+  <button type="button" data-t="rec"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="3.6" fill="#dc2626"/></svg>הקלטת מסלול</button>
+  <button type="button" data-t="trip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17v2M17.5 17v2M4 13l1.6-4.6A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.4L20 13v4H4z"/></svg>נסיעה משותפת</button>
+  <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
+  <div class="ver">גרסה 34</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -327,6 +366,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <div class="status" id="off-status"></div>
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
+  <div class="ver">גרסה 34</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -423,7 +463,7 @@ const RASTERS = {
   otm: { tiles: ["https://a.tile.opentopomap.org/{z}/{x}/{y}.png", "https://b.tile.opentopomap.org/{z}/{x}/{y}.png"], maxzoom: 17, attribution: '© <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)' },
 };
 const LEVELS = ["main", "sub"];
-const state = { base: "outdoor", basins: "" };
+const state = { base: "outdoor", basins: "main" };
 const isVec = () => ["vector", "outdoor", "roads", "white"].includes(state.base);
 const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString("he-IL");
@@ -1587,6 +1627,7 @@ function applyLayers() {
   setVis("grid-lines", $("grid").checked); setVis("grid-labels", $("grid").checked);
   for (const l of LEVELS) for (const s of ["-fill", "-line", "-label"]) setVis(`b-${l}${s}`, l === state.basins);
   ensureBasins(state.basins);
+  if (typeof syncQuick === "function") syncQuick();
   if (selected.lvl && selected.lvl !== state.basins) closeCard();
   saveLayers();
 }
@@ -1599,8 +1640,10 @@ function saveLayers() { store.set("hf_layers", { base: state.base, basins: state
     if (["outdoor", "white", "roads", "vector", "ihm", "otm"].includes(saved.base)) state.base = saved.base;
     if (["", "main", "sub"].includes(saved.basins)) state.basins = saved.basins;
     for (const id of SWITCHES) if (typeof saved.sw?.[id] === "boolean") $(id).checked = saved.sw[id];
-    for (const key of ["base", "basins"]) document.querySelectorAll(`.layers [data-key="${key}"] button`).forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === state[key])));
   }
+  // version 34: drainage basins are the heart of the app, so they are shown once for everyone (they can still be turned off)
+  if (!store.get("hf_v34")) { if (!state.basins) state.basins = "main"; store.set("hf_v34", 1); }
+  for (const key of ["base", "basins"]) document.querySelectorAll(`.layers [data-key="${key}"] button`).forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === state[key])));
 }
 // GovMap (the government map site) through its official embedding: the same map, opened where we are now.
 // b=9 is their 1:25,000 topographic map; their zoom 0..10 is roughly our zoom 7..17.
@@ -1625,9 +1668,45 @@ function toggleLayers(force) {
   const open = force ?? !$("layers").classList.contains("open");
   $("layers").classList.toggle("open", open);
   $("layers-btn").setAttribute("aria-expanded", String(open));
+  if (open) toggleTools(false);
   $("card").classList.toggle("open", !open && !!current);
 }
 $("layers-btn").addEventListener("click", () => toggleLayers());
+// tools menu: route drawing, track recording, shared ride, GovMap — out of the way, one tap from the top bar
+function toggleTools(force) {
+  const open = force ?? !$("tools").classList.contains("open");
+  $("tools").classList.toggle("open", open);
+  $("tools-btn").setAttribute("aria-expanded", String(open));
+  if (open) toggleLayers(false);
+}
+$("tools-btn").addEventListener("click", () => toggleTools());
+$("tools").addEventListener("click", e => {
+  const t = e.target.closest("button")?.dataset.t; if (!t) return;
+  toggleTools(false);
+  if (t === "route") document.querySelector(".ctl-route")?.click();
+  else if (t === "rec") document.querySelector(".ctl-rec")?.click();
+  else if (t === "trip") $("trip-btn").click();
+  else if (t === "govmap") $("govmap-open").click();
+});
+map.on("click", () => toggleTools(false));
+// quick bar: basins, radar, forecast, flood risk — the main things, always in view
+function syncQuick() {
+  const wx = window.HFWeather, q = k => document.querySelector(`#quick [data-q="${k}"]`);
+  q("basins").setAttribute("aria-pressed", String(!!state.basins));
+  q("radar").setAttribute("aria-pressed", String(!!(wx?.isOpen() && wx.tab === "radar")));
+  q("fc").setAttribute("aria-pressed", String(!!(wx?.isOpen() && wx.tab === "fc")));
+  q("flood").setAttribute("aria-pressed", String($("flood").checked));
+}
+$("quick").addEventListener("click", e => {
+  const k = e.target.closest("button")?.dataset.q; if (!k) return;
+  toggleTools(false);
+  const wx = window.HFWeather;
+  if (k === "basins") setSeg("basins", state.basins ? "" : "main");
+  else if (k === "radar" || k === "fc") { if (wx?.isOpen() && wx.tab === k) wx.close(); else { wx?.close(); wx?.open(k); } }
+  else if (k === "flood") { $("flood").checked = !$("flood").checked; $("flood").dispatchEvent(new Event("change")); }
+  syncQuick();
+});
+document.addEventListener("click", () => setTimeout(syncQuick, 0), true);
 document.addEventListener("keydown", e => { if (e.key === "Escape" && document.activeElement !== $("q")) { closeCard(); toggleLayers(false); } });
 
 // ================= taps: POI › trail › stream › basin. Long-press (or right-click) = forecast & coordinates =================
@@ -2040,7 +2119,7 @@ function tilesFor(b, z0, z1) {
 }
 // everything besides map tiles that the page needs with no network: data, scripts, fonts for labels, icons
 function offlineExtras() {
-  const urls = ["./", "index.html", "planner.js?v=18", "flood.js?v=1", "weather.js?v=4", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
+  const urls = ["./", "index.html", "planner.js?v=18", "flood.js?v=1", "weather.js?v=5", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
     ...["streams", "basins_main", "basins_main_labels", "basins_sub", "basins_sub_labels", "pois", "trails", "zones", "meet", "parking", "flood"].map(n => `data/${n}.js`)];
   for (const sc of document.querySelectorAll("script[src], link[rel=stylesheet][href]")) urls.push(sc.src || sc.href);
   const st = map.getStyle(), gl = st?.glyphs;
@@ -2126,7 +2205,7 @@ window.HF = { map, store, getJSON, $, mobile, hebDate, snapMap, datePill, loadDa
 </script>
 <script src="planner.js?v=18"></script>
 <script src="flood.js?v=1"></script>
-<script src="weather.js?v=4"></script>
+<script src="weather.js?v=5"></script>
 <script>document.getElementById("wx-open")?.addEventListener("click", () => window.HFWeather?.open("radar"));</script>
 </body>
 </html>
