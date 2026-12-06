@@ -59,6 +59,13 @@ button { cursor: pointer; }
 .quick button svg { width: 15px; height: 15px; flex: none; }
 .quick button[aria-pressed="true"] { background: #0b6bcb; border-color: #0b6bcb; color: #fff; }
 body.routing .quick { display: none; }
+/* basins chip: a small menu under the bar — off / main / detailed */
+.basin-pop { position: absolute; z-index: 5; top: calc(108px + env(safe-area-inset-top)); right: 12px; width: min(300px, calc(100% - 24px)); padding: 6px; border-radius: 14px;
+             display: none; box-shadow: 0 8px 24px rgba(0,0,0,.16); }
+.basin-pop.open { display: block; }
+.basin-pop .seg button { flex: 1; height: 38px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 14px; font-weight: 600; color: #6b7280; cursor: pointer; }
+.basin-pop .seg button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,.14); }
+body.routing .basin-pop { display: none; }
 .tools { position: absolute; z-index: 5; top: calc(64px + env(safe-area-inset-top)); right: 12px; width: min(260px, calc(100% - 24px));
          border-radius: 16px; padding: 8px; display: none; }
 .tools.open { display: block; animation: pop .16s ease-out; }
@@ -333,12 +340,20 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button class="glass" type="button" data-q="flood" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 9c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M3 14c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M3 19c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0"/></svg>שיטפונות</button>
 </div>
 
+<div class="basin-pop glass" id="basin-pop" role="dialog" aria-label="אגני ניקוז">
+  <div class="seg">
+    <button type="button" data-v="" aria-pressed="false">כבוי</button>
+    <button type="button" data-v="main" aria-pressed="false">ראשיים</button>
+    <button type="button" data-v="sub" aria-pressed="false">מפורטים</button>
+  </div>
+</div>
+
 <div class="tools glass" id="tools" role="menu" aria-label="כלים">
   <button type="button" data-t="route"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="3.5" cy="12.5" r="1.8"/><circle cx="12.5" cy="3.5" r="1.8"/><path d="M5 11.5c3-1 1.5-4.5 4-6.5 1-.8 1.5-1 2-1.2"/></svg>ציור מסלול</button>
   <button type="button" data-t="rec"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="3.6" fill="#dc2626"/></svg>הקלטת מסלול</button>
   <button type="button" data-t="trip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17v2M17.5 17v2M4 13l1.6-4.6A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.4L20 13v4H4z"/></svg>נסיעה משותפת</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
-  <div class="ver">גרסה 41</div>
+  <div class="ver">גרסה 42</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -397,7 +412,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <div class="status" id="off-status"></div>
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
-  <div class="ver">גרסה 41</div>
+  <div class="ver">גרסה 42</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -1765,13 +1780,22 @@ $("govmap-close").addEventListener("click", () => { $("govmap").hidden = true; $
 function setSeg(key, v) {
   document.querySelectorAll(`.layers [data-key="${key}"] button`).forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === v)));
   state[key] = v; applyLayers();
+  if (key === "basins") { document.querySelectorAll("#basin-pop button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === v))); syncQuick(); }
 }
+function toggleBasinPop(force) {
+  const open = force ?? !$("basin-pop").classList.contains("open");
+  if (open) document.querySelectorAll("#basin-pop button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === (state.basins || ""))));
+  $("basin-pop").classList.toggle("open", open);
+}
+$("basin-pop").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; setSeg("basins", b.dataset.v); setTimeout(() => toggleBasinPop(false), 180); });
+map.on("click", () => toggleBasinPop(false));
 document.querySelectorAll(".layers .seg, .layers .more-maps").forEach(seg => seg.addEventListener("click", e => { const b = e.target.closest("button"); if (b) setSeg(seg.dataset.key, b.dataset.v); }));
 ["streams", "pois", "grid", "contours", "hillshade", "trails", "zones", "radar", "paths", "meet"].forEach(id => $(id).addEventListener("change", applyLayers));
 $("flood").addEventListener("change", e => window.HFFlood?.setOn(e.target.checked));
 function toggleLayers(force) {
   const open = force ?? !$("layers").classList.contains("open");
   $("layers").classList.toggle("open", open);
+  if (open) toggleBasinPop(false);
   $("layers-btn").setAttribute("aria-expanded", String(open));
   if (open) toggleTools(false);
   $("card").classList.toggle("open", !open && !!current);
@@ -1781,6 +1805,7 @@ $("layers-btn").addEventListener("click", () => toggleLayers());
 function toggleTools(force) {
   const open = force ?? !$("tools").classList.contains("open");
   $("tools").classList.toggle("open", open);
+  if (open) toggleBasinPop(false);
   $("tools-btn").setAttribute("aria-expanded", String(open));
   if (open) toggleLayers(false);
 }
@@ -1824,8 +1849,9 @@ $("quick").addEventListener("click", e => {
   const k = e.target.closest("button")?.dataset.q; if (!k) return;
   toggleTools(false);
   const wx = window.HFWeather;
-  if (k === "basins") setSeg("basins", state.basins ? "" : "main");
-  else if (k === "radar" || k === "fc") { if (wx?.isOpen() && wx.tab === k) wx.close(); else { wx?.close(); wx?.open(k); } }
+  if (k === "basins") return toggleBasinPop();
+  toggleBasinPop(false);
+  if (k === "radar" || k === "fc") { if (wx?.isOpen() && wx.tab === k) wx.close(); else { wx?.close(); wx?.open(k); } }
   else if (k === "flood") { $("flood").checked = !$("flood").checked; $("flood").dispatchEvent(new Event("change")); }
   syncQuick();
 });
