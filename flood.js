@@ -137,20 +137,23 @@
     return panel;
   }
   function tabs() {
-    const t = el("div", "seg fl-tabs");
-    // v47: tabs of the "תחזית" window (flood history removed); "תחזית מודלים" swaps the flood lines for the model colours
+    // v48: the same header as the weather window: title, power (off), X, then the tabs of the "תחזית" chip
+    const t = el("div", "seg tabs fl-tabs");
     for (const [v, txt] of [["models", "תחזית מודלים"], ["flood", "שיטפונות"]]) {
       const b = el("button", "", txt); b.type = "button"; b.setAttribute("aria-pressed", String(v === "flood"));
       if (v === "models") b.onclick = () => { window.HFWeather?.open("fc"); window.HF?.syncQuick?.(); };
       t.append(b);
     }
-    // X = hide the window only; the risk lines stay on the map until the "שיטפונות" chip is tapped
+    // X = hide the window only; the risk lines stay on the map until the "תחזית" chip is tapped
     const x = el("button", "close"); x.type = "button"; x.style.position = "static"; x.setAttribute("aria-label", "הסתרת החלון (השכבה נשארת)");
-    x.innerHTML = '<svg viewBox="0 0 14 14" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l10 10M12 2 2 12"/></svg>';
+    x.innerHTML = '<svg viewBox="0 0 14 14" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="width:14px;height:14px"><path d="M2 2l10 10M12 2 2 12"/></svg>';
     x.onclick = () => { minimize(); window.HF?.syncQuick?.(); };
-    const off = el("button", "off-btn", "כיבוי"); off.type = "button"; off.title = "הורדת השיטפונות מהמפה";
+    const off = el("button", "off-btn"); off.type = "button"; off.title = "כיבוי – הורדה מהמפה"; off.setAttribute("aria-label", "כיבוי (הורדה מהמפה)");
+    off.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M12 3.5v8"/><path d="M6.6 7.2a7.5 7.5 0 1 0 10.8 0"/></svg>';
     off.onclick = () => { $("flood").checked = false; $("flood").dispatchEvent(new Event("change")); window.HF?.syncQuick?.(); };
-    const top = el("div", "fl-top"); top.append(t, off, x);
+    const title = el("div", "", "תחזית"); title.style.cssText = "flex:1;font-size:19px;font-weight:700";
+    const head = el("div", "tp-h"); head.append(title, off, x);
+    const top = el("div", "fl-top"); top.append(head, t);
     return top;
   }
   function renderPanel(list) {

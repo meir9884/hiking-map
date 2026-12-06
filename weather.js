@@ -919,8 +919,9 @@
     const scrollY = panel.querySelector(".tp-b")?.scrollTop || 0;
     const head = h("div", { class: "tp-h" },
       h("div", { style: "flex:1;font-size:19px;font-weight:700" }, S.tab === "fc" ? "תחזית" : "מכ״ם"),
-      h("button", { class: "off-btn", type: "button", title: "הורדת מזג האוויר מהמפה", onclick: () => { close(); window.HF?.syncQuick?.(); } }, "כיבוי"),
+      h("button", { class: "off-btn", type: "button", "aria-label": "כיבוי (הורדה מהמפה)", title: "כיבוי – הורדה מהמפה", onclick: () => { close(); window.HF?.syncQuick?.(); } }),
       h("button", { class: "close", type: "button", "aria-label": "הסתרת החלון (השכבה נשארת)", style: "position:static", onclick: () => { minimize(); window.HF?.syncQuick?.(); } }));
+    head.children[1].innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M12 3.5v8"/><path d="M6.6 7.2a7.5 7.5 0 1 0 10.8 0"/></svg>';
     head.lastChild.innerHTML = '<svg viewBox="0 0 14 14" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="width:14px;height:14px"><path d="M2 2l10 10M12 2 2 12"/></svg>';
     // v47: the "מכ״ם" chip = radar + past rain; the "תחזית" chip = model forecast + floods (floods live in flood.js)
     const TABS = S.tab === "fc" ? [["fc", "תחזית מודלים"], ["flood", "שיטפונות"]] : [["radar", "מכ״ם"], ["hist", "גשם שירד"]];
