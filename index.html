@@ -134,6 +134,26 @@ button { cursor: pointer; }
 .znote.nr { background: #eaf7ee; color: #166534; }
 .ctools { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
 .chip[hidden] { display: none; }
+.fl-row { color: #b45309; font-weight: 600; }
+.fl-panel { max-height: calc(100dvh - 90px); overflow-y: auto; overscroll-behavior: contain; }
+@media (max-width: 640px) { .card.fl-panel[data-sheet] { max-height: 52dvh; top: auto; } }   /* leave the map with its coloured streams in view */
+.fl-panel header .kind { color: #b45309; }
+.fl-date { display: inline-block; margin-top: 6px; padding: 2px 10px; border: 1px solid #cfd8e3; border-radius: 999px; font-size: 12px; font-weight: 600; color: #0b4a8a; background: #fff; }
+.fl-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.fl-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.fl-legend i, .fl-list i { width: 11px; height: 11px; border-radius: 50%; flex: none; display: inline-block; }
+.fl-legend i.weak, .fl-list i.weak { background: repeating-linear-gradient(90deg, #f3d36b 0 3px, transparent 3px 5px); border: 1px solid #e9b308; }
+.fl-share { margin-top: 10px; }
+.fl-list { list-style: none; margin: 0; padding: 0 10px 6px; }
+.fl-list button { width: 100%; display: flex; gap: 10px; align-items: flex-start; text-align: right; background: none; border: 0; border-top: 1px solid var(--line); padding: 10px 8px; color: var(--ink); }
+.fl-list button i { margin-top: 5px; }
+.fl-list .fl-tx { display: flex; flex-direction: column; gap: 2px; }
+.fl-list b { font-size: 15px; }
+.fl-list small { font-size: 12px; color: var(--muted); line-height: 1.35; }
+.fl-list .fl-conf { color: #8a8a90; }
+.fl-none { padding: 12px 8px; font-size: 13px; color: var(--muted); }
+.fl-src { padding: 6px 18px 16px; font-size: 11px; line-height: 1.45; color: var(--muted); }
+.fl-panel .empty { padding: 22px 18px; font-size: 13px; color: var(--muted); }
 .chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 11px; font-size: 12px; font-weight: 500; color: var(--ink); text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
 .chip.waze { background: #33ccff; border-color: #33ccff; color: #0b2540; }
 .chip.go { background: var(--ink); border-color: var(--ink); color: #fff; }
@@ -287,6 +307,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <input type="checkbox" id="radar" hidden><button class="btn" id="wx-open" type="button" style="margin:4px 0 2px">מזג אוויר: מכ״ם, גשם שירד ותחזית מודלים</button>
     <label class="row">שמורות ושטחי אש<input type="checkbox" class="sw" id="zones" checked></label>
     <label class="row">נחלים<input type="checkbox" class="sw" id="streams" checked></label>
+    <label class="row fl-row">סיכון לשיטפונות (3 ימים)<input type="checkbox" class="sw" id="flood"></label>
     <label class="row">נקודות עניין<input type="checkbox" class="sw" id="pois" checked></label>
     <label class="row">רשת ישראל (ק״מ)<input type="checkbox" class="sw" id="grid" checked></label>
     <label class="row" id="row-contours">קווי גובה<input type="checkbox" class="sw" id="contours" checked></label>
@@ -785,10 +806,11 @@ function openCard({ kind, name, en, ar, meta, list, ll, nav }) {
   showAll = false;
   if (list) renderList();
   setTab(list ? "list" : "wx");
+  $("flood-panel")?.classList.remove("open");   // one panel at a time; closing the card brings the flood list back
   $("card").classList.add("open"); setSheet("half");
   hideHint();
 }
-function closeCard() { clearSel(); current = null; $("card").classList.remove("open"); }
+function closeCard() { clearSel(); current = null; $("card").classList.remove("open"); if (window.HFFlood?.on) $("flood-panel")?.classList.add("open"); }
 
 // ---- mobile bottom sheet for the card ----
 const mobile = matchMedia("(max-width: 640px)");
@@ -878,7 +900,15 @@ function hebDate(d = new Date()) {
     return `יום ${DAYS[d.getDay()]} · ${heNum(day)} ב${parts.month} ${heNum(year % 1000)} · ${hm}`;
   } catch { return ""; }
 }
-let lastWx = null, focusBB = null;   // the forecast drawn in the card, for the share picture
+let lastWx = null, focusBB = null;
+// the date in the share pictures: a small outlined pill, bolder than the text around it
+function datePill(ctx, t, x, yBase, FONT) {
+  ctx.save(); ctx.font = `600 25px ${FONT}`; ctx.direction = "rtl"; ctx.textAlign = "left";
+  const w = ctx.measureText(t).width, h = 42, top = yBase - 30, r = 21;
+  ctx.beginPath(); ctx.roundRect(x, top, w + 32, h, r); ctx.fillStyle = "#fff"; ctx.fill(); ctx.strokeStyle = "#cfd8e3"; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = "#0b4a8a"; ctx.fillText(t, x + 16, yBase - 1);
+  ctx.restore();
+}   // the forecast drawn in the card, for the share picture
 function svgImg(svg) {
   return new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null);
     im.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60" ')); });
@@ -931,7 +961,7 @@ async function shareImage() {
       y += 34;
       if (real) { ctx.strokeStyle = "#e6e3da"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(PAD, y); ctx.lineTo(R, y); ctx.stroke(); }
       y += 14;
-      if (real && when) { setF(26, 500); ctx.fillStyle = "#6b6b70"; ctx.textAlign = "left"; ctx.fillText(when, PAD, y + 30); ctx.textAlign = "right"; }   // the date belongs to the forecast
+      if (real && when) datePill(ctx, when, PAD, y + 30, FONT);   // the date belongs to the forecast
       line("תחזית ל-7 ימים", 30, "#1d1d1f", 700);
       const d0 = wx.days[0];
       if (d0.sunrise && d0.sunset) line(`זריחה ${d0.sunrise.slice(11, 16)} · שקיעה ${d0.sunset.slice(11, 16)} · רוח עד ${Math.round(d0.wind)} קמ״ש`, 26, "#6b6b70", 400);
@@ -1562,6 +1592,7 @@ function setSeg(key, v) {
 }
 document.querySelectorAll(".layers .seg, .layers .more-maps").forEach(seg => seg.addEventListener("click", e => { const b = e.target.closest("button"); if (b) setSeg(seg.dataset.key, b.dataset.v); }));
 ["streams", "pois", "grid", "contours", "hillshade", "trails", "zones", "radar", "paths", "meet"].forEach(id => $(id).addEventListener("change", applyLayers));
+$("flood").addEventListener("change", e => window.HFFlood?.setOn(e.target.checked));
 function toggleLayers(force) {
   const open = force ?? !$("layers").classList.contains("open");
   $("layers").classList.toggle("open", open);
@@ -1981,8 +2012,8 @@ function tilesFor(b, z0, z1) {
 }
 // everything besides map tiles that the page needs with no network: data, scripts, fonts for labels, icons
 function offlineExtras() {
-  const urls = ["./", "index.html", "planner.js?v=18", "weather.js?v=2", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
-    ...["streams", "basins_main", "basins_main_labels", "basins_sub", "basins_sub_labels", "pois", "trails", "zones", "meet", "parking"].map(n => `data/${n}.js`)];
+  const urls = ["./", "index.html", "planner.js?v=18", "flood.js?v=1", "weather.js?v=2", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
+    ...["streams", "basins_main", "basins_main_labels", "basins_sub", "basins_sub_labels", "pois", "trails", "zones", "meet", "parking", "flood"].map(n => `data/${n}.js`)];
   for (const sc of document.querySelectorAll("script[src], link[rel=stylesheet][href]")) urls.push(sc.src || sc.href);
   const st = map.getStyle(), gl = st?.glyphs;
   if (gl) for (const f of ["Noto Sans Regular", "Noto Sans Bold", "Noto Sans Italic"])
@@ -2060,12 +2091,13 @@ map.on("move", () => { if (!matchMedia("(hover: hover)").matches) showCoords(map
 map.on("load", () => { showCoords(map.getCenter()); document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"); });
 
 // small API for the trip planner (planner.js)
-window.HF = { map, store, loadData, buildIndex, parseCoords, SYS_HE, fitTo, closeCard, toggleLayers, alertHint, wazeUrl, gmapsUrl, norm, emptyFC,
+window.HF = { map, store, getJSON, $, mobile, hebDate, snapMap, datePill, loadData, buildIndex, parseCoords, SYS_HE, fitTo, closeCard, toggleLayers, alertHint, wazeUrl, gmapsUrl, norm, emptyFC,
   hint(msg, ms = 3000) { const h = $("hint"); h.classList.remove("err"); h.textContent = msg; h.classList.add("show"); if (ms) setTimeout(hideHint, ms); },
   hideHint };
 }
 </script>
 <script src="planner.js?v=18"></script>
+<script src="flood.js?v=1"></script>
 <script src="weather.js?v=2"></script>
 <script>document.getElementById("wx-open")?.addEventListener("click", () => window.HFWeather?.open("radar"));</script>
 </body>
