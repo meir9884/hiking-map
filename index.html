@@ -234,6 +234,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
 .hint { position: absolute; z-index: 2; bottom: calc(44px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px;
         font-size: 13px; color: var(--muted); white-space: nowrap; display: none; }
 .hint.show { display: block; }
+.hint.tap { cursor: pointer; pointer-events: auto; }
 .hint.err { white-space: normal; width: min(420px, 90%); border-radius: 12px; color: #9a3412; background: #fff4e5; }
 #govmap { position: fixed; inset: 0; z-index: 50; background: #fff; display: flex; flex-direction: column; }
 #govmap[hidden] { display: none; }
@@ -306,7 +307,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="rec"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="3.6" fill="#dc2626"/></svg>הקלטת מסלול</button>
   <button type="button" data-t="trip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17v2M17.5 17v2M4 13l1.6-4.6A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.4L20 13v4H4z"/></svg>נסיעה משותפת</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
-  <div class="ver">גרסה 35</div>
+  <div class="ver">גרסה 36</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -366,7 +367,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <div class="status" id="off-status"></div>
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
-  <div class="ver">גרסה 35</div>
+  <div class="ver">גרסה 36</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -480,20 +481,31 @@ window.mapView = map;
 window.HF_DATA = window.HF_DATA || {};
 const loads = {};
 function loadData(name) {
+  // a big file can be cut off on a weak phone connection: try again by itself (3 tries, fresh copy) before giving up
   return loads[name] ??= new Promise((ok, fail) => {
     if (HF_DATA[name]) return ok(HF_DATA[name]);
-    const s = document.createElement("script");
-    s.src = `data/${name}.js`;
-    s.onload = () => HF_DATA[name] ? ok(HF_DATA[name]) : fail(new Error(name));
-    s.onerror = () => { delete loads[name]; fail(new Error(name)); };
-    document.head.append(s);
+    const tryLoad = n => {
+      const s = document.createElement("script");
+      s.src = `data/${name}.js` + (n ? `?retry=${Date.now()}` : "");
+      const again = () => { s.remove(); if (HF_DATA[name]) return ok(HF_DATA[name]);
+        if (n < 3) setTimeout(() => tryLoad(n + 1), [1500, 4000, 8000][n]); else { delete loads[name]; fail(new Error(name)); } };
+      s.onload = () => HF_DATA[name] ? ok(HF_DATA[name]) : again();
+      s.onerror = again;
+      document.head.append(s);
+    };
+    tryLoad(0);
   });
 }
 function dataError() {
   const h = $("hint");
-  h.textContent = "לא הצלחתי לטעון את נתוני הנחלים והאגנים. ודאו שהתיקייה data נמצאת ליד index.html.";
-  h.classList.add("show", "err");
+  h.textContent = navigator.onLine === false
+    ? "אין חיבור לאינטרנט, ולכן חלק מנתוני הנחלים והאגנים לא נטענו. לחצו כאן כשיחזור החיבור."
+    : "החיבור חלש ולא כל נתוני הנחלים והאגנים נטענו. לחצו כאן לנסות שוב.";
+  h.classList.add("show", "err", "tap");
+  h.onclick = () => location.reload();
 }
+// when the connection comes back after a failed load, try again quietly
+window.addEventListener("online", () => { if ($("hint").classList.contains("tap")) location.reload(); });
 
 // ================= POI categories & icons =================
 const POI = {
@@ -1885,7 +1897,7 @@ class RecControl {
 let recBtn = null;
 map.addControl(new RecControl(), "bottom-right");
 
-function alertHint(msg) { const h = $("hint"); h.textContent = msg; h.classList.add("show", "err"); setTimeout(() => h.classList.remove("show", "err"), 7000); }
+function alertHint(msg) { const h = $("hint"); h.textContent = msg; h.onclick = null; h.classList.remove("tap"); h.classList.add("show", "err"); setTimeout(() => h.classList.remove("show", "err"), 7000); }
 
 // GPX import
 $("gpx-in").addEventListener("click", () => $("gpx-file").click());
