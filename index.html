@@ -353,7 +353,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="rec"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="3.6" fill="#dc2626"/></svg>הקלטת מסלול</button>
   <button type="button" data-t="trip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17v2M17.5 17v2M4 13l1.6-4.6A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.4L20 13v4H4z"/></svg>נסיעה משותפת</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
-  <div class="ver">גרסה 42</div>
+  <div class="ver">גרסה 43</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -412,7 +412,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <div class="status" id="off-status"></div>
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
-  <div class="ver">גרסה 42</div>
+  <div class="ver">גרסה 43</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -1046,7 +1046,28 @@ function svgImg(svg) {
 async function shareImage() {
   const W = 1080, MH = 760, PAD = 64, FONT = '"Heebo", system-ui, sans-serif';
   await document.fonts?.ready;
+  const cur0 = current, pointSel = !!(cur0?.nav && cur0?.ll);
+  // the map area the user sees: above the bottom sheets on a phone, left of the card on a wide screen
+  const vis = () => {
+    const mc = map.getCanvas(), mr = mc.getBoundingClientRect();
+    let x0 = 0, y0 = 0, x1 = mc.clientWidth, y1 = mc.clientHeight;
+    for (const id of ["card", "wxp", "flood-panel"]) {
+      const el = $(id); if (!el?.classList.contains("open")) continue;
+      const r = el.getBoundingClientRect(); if (!r.height) continue;
+      if (mobile.matches) y1 = Math.min(y1, Math.max(mc.clientHeight * 0.35, r.top - mr.top)); else if (id === "card") x1 = Math.min(x1, Math.max(mc.clientWidth * 0.4, r.left - mr.left));
+    }
+    return { x0, y0, x1, y1 };
+  };
+  // a single place: move the map for a moment so the place sits in the middle of the picture
+  let back = null;
+  if (pointSel) {
+    const v = vis(), p = map.project(cur0.ll), mc = map.getCanvas();
+    const tx = (v.x0 + v.x1) / 2, ty = (v.y0 + v.y1) / 2;
+    if (Math.hypot(p.x - tx, p.y - ty) > 4) { back = map.getCenter(); map.jumpTo({ center: map.unproject([mc.clientWidth / 2 + p.x - tx, mc.clientHeight / 2 + p.y - ty]) }); }
+  }
   const shot = await snapMap();
+  const pShot = cur0?.ll ? map.project(cur0.ll) : null;   // where the place is in the picture
+  if (back) map.jumpTo({ center: back });
   const cur = current, zone = $("c-zone").textContent, when = hebDate();
   const wx = !$("p-wx").hidden && lastWx && lastWx.ll === cur.ll ? lastWx : null;
   const items = (cur.list || []).slice(0, wx ? 4 : 6);
@@ -1137,18 +1158,18 @@ async function shareImage() {
   ctx.fillStyle = "#fbfaf6"; ctx.fillRect(0, 0, W, H);
   if (shot) {   // crop what the user sees (the map not covered by the card), widened to hold the whole selection
     const a = W / MH, mc = map.getCanvas(), k0 = shot.width / mc.clientWidth, cr = $("card").getBoundingClientRect(), mr = mc.getBoundingClientRect();
-    let vx0 = 0, vy0 = 0, vx1 = mc.clientWidth, vy1 = mc.clientHeight;
-    if ($("card").classList.contains("open")) { if (mobile.matches) vy1 = Math.max(vy1 * 0.35, cr.top - mr.top); else vx1 = Math.max(vx1 * 0.4, cr.left - mr.left); }
+    let { x0: vx0, y0: vy0, x1: vx1, y1: vy1 } = vis();
     let cx = (vx0 + vx1) / 2, cy = (vy0 + vy1) / 2, fw = vx1 - vx0, fh = vy1 - vy0;
-    if (focusBB) {   // the selected basin's box, with a margin
+    if (pointSel) { cx = (vx0 + vx1) / 2; cy = (vy0 + vy1) / 2; }   // the place is already in the middle (moved above)
+    else if (focusBB) {   // the selected basin's box, with a margin
       const p0 = map.project([focusBB[0], focusBB[3]]), p1 = map.project([focusBB[2], focusBB[1]]);
       cx = (p0.x + p1.x) / 2; cy = (p0.y + p1.y) / 2; fw = Math.max(fw * 0.6, (p1.x - p0.x) * 1.15); fh = Math.max(fh * 0.6, (p1.y - p0.y) * 1.15);
-    } else if (cur.ll) { const p = map.project(cur.ll); if (p.x > vx0 && p.x < vx1 && p.y > vy0 && p.y < vy1) { cx = p.x; cy = p.y; } }
+    } else if (cur.ll) { const p = pShot || map.project(cur.ll); if (p.x > vx0 && p.x < vx1 && p.y > vy0 && p.y < vy1) { cx = p.x; cy = p.y; } }
     let sw = Math.max(fw, fh * a) * k0; sw = Math.min(sw, shot.width, shot.height * a); const sh = sw / a;
     const sx = Math.min(Math.max(0, cx * k0 - sw / 2), shot.width - sw), sy = Math.min(Math.max(0, cy * k0 - sh / 2), shot.height - sh);
     ctx.drawImage(shot, sx, sy, sw, sh, 0, 0, W, MH);
     if (cur.nav && cur.ll) {   // a pin on the spot
-      const k = shot.width / map.getCanvas().clientWidth, p = map.project(cur.ll), x = (p.x * k - sx) * W / sw, y = (p.y * k - sy) * MH / sh;
+      const k = shot.width / map.getCanvas().clientWidth, p = pShot || map.project(cur.ll), x = (p.x * k - sx) * W / sw, y = (p.y * k - sy) * MH / sh;
       if (x > 0 && x < W && y > 0 && y < MH) {
         ctx.fillStyle = "#0b6bcb"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 6;
         ctx.beginPath(); ctx.moveTo(x, y); ctx.bezierCurveTo(x - 34, y - 48, x - 30, y - 86, x, y - 86); ctx.bezierCurveTo(x + 30, y - 86, x + 34, y - 48, x, y); ctx.fill(); ctx.stroke();
