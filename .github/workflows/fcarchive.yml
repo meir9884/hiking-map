@@ -1,0 +1,22 @@
+name: Forecast archive
+on:
+  schedule:
+    - cron: "20 3 * * *"    # early morning in Israel: today's 3-day rain forecast
+    - cron: "20 9 * * *"    # second pass, in case the first one failed (skips if already saved)
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: fcarchive
+jobs:
+  save:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Save today's rain forecast (Open-Meteo, 3 models)
+        run: python3 tools/fc_archive.py
+      - name: Commit
+        run: |
+          git config user.name "forecast-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/fcarchive
+          git diff --cached --quiet || (git commit -m "Forecast archive update" && git pull --rebase && git push)

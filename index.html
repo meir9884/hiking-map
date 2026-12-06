@@ -165,6 +165,23 @@ body.routing .quick { display: none; }
 .fl-legend i, .fl-list i { width: 11px; height: 11px; border-radius: 50%; flex: none; display: inline-block; }
 .fl-legend i.weak, .fl-list i.weak { background: repeating-linear-gradient(90deg, #f3d36b 0 3px, transparent 3px 5px); border: 1px solid #e9b308; }
 .fl-share { margin-top: 10px; }
+.fl-tabs { margin: 14px 18px 0; }
+.fl-tabs button { flex: 1; }
+.fl-sub { margin-top: 6px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.fl-list .fl-rep { color: #b91c1c; font-weight: 600; }
+.fl-list .fl-ok { color: #15803d; font-weight: 600; }
+.fl-list .fl-miss { color: #8a8a90; }
+.fl-day { border-top: 1px solid var(--line); padding-bottom: 8px; }
+.fl-day > button { border-top: 0 !important; }
+.fl-pad { padding: 10px 8px 0; }
+.fl-rep-row { display: flex; gap: 6px; align-items: center; padding: 0 8px 0 0; margin-inline-start: 29px; font-size: 12px; color: var(--muted); }
+.fl-rep-row .chip[aria-pressed="true"] { background: #0b6bcb; border-color: #0b6bcb; color: #fff; }
+.fl-add { display: flex; gap: 6px; padding: 10px 8px; border-top: 1px solid var(--line); }
+.fl-add input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; font: inherit; font-size: 16px; }
+.fl-send { margin: 4px 18px 16px; width: calc(100% - 36px); }
+.fl-list .fl-rep-row .chip, .fl-list .fl-add .chip { width: auto; flex: none; border: 1px solid var(--line); padding: 5px 11px; border-radius: 999px; display: inline-flex; color: var(--ink); background: #fff; }
+.fl-panel header > .chip { margin-bottom: 8px; }
+.fl-list .fl-rep-row .chip[aria-pressed="true"] { background: #0b6bcb; border-color: #0b6bcb; color: #fff; }
 .fl-list { list-style: none; margin: 0; padding: 0 10px 6px; }
 .fl-list button { width: 100%; display: flex; gap: 10px; align-items: flex-start; text-align: right; background: none; border: 0; border-top: 1px solid var(--line); padding: 10px 8px; color: var(--ink); }
 .fl-list button i { margin-top: 5px; }
@@ -251,7 +268,12 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
 .maplibregl-ctrl-bottom-left { bottom: 26px; }
 
 @media (max-width: 640px) {
-  .top, .layers { width: auto; left: 12px; }
+  .top { width: auto; left: 12px; }
+  /* layers: a half-height sheet from the bottom, so the map above shows each change right away */
+  .layers { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 50dvh; border-radius: 18px 18px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom));
+            overscroll-behavior: contain; }
+  .layers.open { animation: up .2s ease-out; }
+  @keyframes up { from { transform: translateY(16px); opacity: 0; } }
   /* bottom sheet: half height first; swipe up (or scroll the content) to open it full screen, swipe down to shrink / close */
   .card { top: auto; bottom: 0; right: 0; left: 0; width: auto; max-height: 48dvh; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom);
           transition: max-height .28s cubic-bezier(.2,.8,.2,1), transform .22s ease-out; touch-action: pan-y; }
@@ -307,7 +329,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="rec"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="3.6" fill="#dc2626"/></svg>הקלטת מסלול</button>
   <button type="button" data-t="trip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17v2M17.5 17v2M4 13l1.6-4.6A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.4L20 13v4H4z"/></svg>נסיעה משותפת</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
-  <div class="ver">גרסה 36</div>
+  <div class="ver">גרסה 37</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -367,7 +389,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <div class="status" id="off-status"></div>
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
-  <div class="ver">גרסה 36</div>
+  <div class="ver">גרסה 37</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -823,8 +845,9 @@ function focusBasin(feats) {
   const bb = feats.map(bboxOf).reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
   focusBB = bb;
   const v = map.getBounds();
-  if (bb[0] < v.getWest() || bb[2] > v.getEast() || bb[1] < v.getSouth() || bb[3] > v.getNorth())
-    map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: innerWidth > 640 ? { top: 80, bottom: 40, left: 40, right: 380 } : { top: 80, bottom: innerHeight * 0.5, left: 24, right: 24 }, duration: 700 });
+  halfSheet();
+  // refit whenever any part of the catchment is outside the visible part (not just outside the screen: the sheet covers half of it)
+  if (!inView(bb)) map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: fitPad(), duration: 700 });
 }
 function clearSel() {
   for (const id of selected.ids) map.setFeatureState({ source: "b-" + selected.lvl, id }, { up: false, sel: false });
@@ -1203,12 +1226,25 @@ async function highlightStream(name, fit) {
   const fc = await loadData("streams"), feat = fc.features.find(x => x.properties.name === name);
   if (feat) fitTo(feat.geometry);
 }
+// the part of the map that is really visible: below the search + quick bar, above a phone's bottom sheet, left of a desktop panel
+function fitPad() {
+  if (innerWidth > 640) return { top: 130, bottom: 50, left: 50, right: 400 };
+  const top = Math.round(($("quick")?.getBoundingClientRect().bottom || 70) + 14);
+  const sheets = [...document.querySelectorAll(".card.open, .tp.open, .layers.open")].map(e => innerHeight - e.getBoundingClientRect().top).filter(h => h > 0 && h < innerHeight * 0.75);
+  return { top, bottom: Math.round(Math.max(innerHeight * 0.52, ...sheets) + 14), left: 24, right: 24 };
+}
+// a phone sheet pulled up to full screen would hide what was just picked: bring it back to half
+function halfSheet() { if (mobile.matches && $("card").dataset.sheet === "full") setSheet("half"); }
+function inView(bb) {
+  const p = fitPad(), a = map.unproject([p.left, p.top]), b = map.unproject([innerWidth - p.right, innerHeight - p.bottom]);
+  return bb[0] >= a.lng && bb[2] <= b.lng && bb[3] <= a.lat && bb[1] >= b.lat;
+}
 function fitTo(geom, maxZoom = 13) {
   const b = new maplibregl.LngLatBounds();
   const walk = c => typeof c[0] === "number" ? b.extend(c) : c.forEach(walk);
   walk(geom.coordinates);
-  const wide = innerWidth > 640;
-  map.fitBounds(b, { maxZoom, duration: 700, padding: wide ? { top: 80, bottom: 50, left: 50, right: 380 } : { top: 70, bottom: innerHeight * 0.55, left: 24, right: 24 } });
+  halfSheet();
+  map.fitBounds(b, { maxZoom, duration: 700, padding: fitPad() });
 }
 
 // ================= forecast: 5 models (Open-Meteo) + IMS + upstream-basin flood check =================
@@ -2136,7 +2172,7 @@ function tilesFor(b, z0, z1) {
 }
 // everything besides map tiles that the page needs with no network: data, scripts, fonts for labels, icons
 function offlineExtras() {
-  const urls = ["./", "index.html", "planner.js?v=18", "flood.js?v=1", "weather.js?v=5", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
+  const urls = ["./", "index.html", "planner.js?v=19", "flood.js?v=2", "weather.js?v=5", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
     ...["streams", "basins_main", "basins_main_labels", "basins_sub", "basins_sub_labels", "pois", "trails", "zones", "meet", "parking", "flood"].map(n => `data/${n}.js`)];
   for (const sc of document.querySelectorAll("script[src], link[rel=stylesheet][href]")) urls.push(sc.src || sc.href);
   const st = map.getStyle(), gl = st?.glyphs;
@@ -2215,13 +2251,13 @@ map.on("move", () => { if (!matchMedia("(hover: hover)").matches) showCoords(map
 map.on("load", () => { showCoords(map.getCenter()); document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"); });
 
 // small API for the trip planner (planner.js)
-window.HF = { map, store, getJSON, $, mobile, hebDate, snapMap, datePill, loadData, buildIndex, parseCoords, SYS_HE, fitTo, closeCard, toggleLayers, alertHint, wazeUrl, gmapsUrl, norm, emptyFC,
+window.HF = { fitPad, map, store, getJSON, $, mobile, hebDate, snapMap, datePill, loadData, buildIndex, parseCoords, SYS_HE, fitTo, closeCard, toggleLayers, alertHint, wazeUrl, gmapsUrl, norm, emptyFC,
   hint(msg, ms = 3000) { const h = $("hint"); h.classList.remove("err"); h.textContent = msg; h.classList.add("show"); if (ms) setTimeout(hideHint, ms); },
   hideHint };
 }
 </script>
-<script src="planner.js?v=18"></script>
-<script src="flood.js?v=1"></script>
+<script src="planner.js?v=19"></script>
+<script src="flood.js?v=2"></script>
 <script src="weather.js?v=5"></script>
 <script>document.getElementById("wx-open")?.addEventListener("click", () => window.HFWeather?.open("radar"));</script>
 </body>

@@ -684,7 +684,7 @@
     pt(plan.dest, "#111827", plan.dest.name);
     map.getSource("trip").setData({ type: "FeatureCollection", features: feats });
     const b = new maplibregl.LngLatBounds(); feats.forEach(f => b.extend(f.geometry.coordinates));
-    map.fitBounds(b, { padding: innerWidth > 640 ? { top: 80, bottom: 60, left: 60, right: 430 } : { top: 70, bottom: innerHeight * 0.5, left: 30, right: 30 }, maxZoom: 12, duration: 700 });
+    map.fitBounds(b, { padding: innerWidth > 640 ? { top: 130, bottom: 60, left: 60, right: 430 } : HF.fitPad(), maxZoom: 12, duration: 700 });
     // each person's own way to the pickup point, in their colour (under the cars' lines)
     for (const c of r.cars) for (const s of c.seq) if (s.reach) {
       const g = s.geom ? { type: "LineString", coordinates: s.geom } : await routeLine([s.p.from, s.at]);
