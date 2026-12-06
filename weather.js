@@ -97,28 +97,31 @@
   @media (max-width: 640px) {
     .wxp { transition: height .32s cubic-bezier(.2,.8,.2,1), left .32s, right .32s, bottom .32s, border-radius .32s; }
     .wxp[data-sheet="peek"] { height: calc(178px + env(safe-area-inset-bottom)); }
-    .wxp.rdr[data-sheet="peek"] { left: 10px; right: 10px; bottom: calc(14px + env(safe-area-inset-bottom)); height: 126px; border-radius: 22px; padding-bottom: 0; }
+    .wxp.rdr[data-sheet="peek"] { left: 16px; right: 16px; bottom: calc(14px + env(safe-area-inset-bottom)); height: 84px; border-radius: 20px; padding-bottom: 0;
+                                   background: rgba(255,255,255,.74); box-shadow: 0 4px 18px rgba(17,24,39,.13); }
     .wxp.rdr[data-sheet="peek"] > .tp-h, .wxp.rdr[data-sheet="peek"] > .tabs, .wxp.rdr[data-sheet="peek"] > .tp-b { display: none; }
     .wxp.rdr[data-sheet="peek"] > .wx-fl { display: block; }
-    .wx-fl { padding: 8px 14px 0; }
-    .wx-fl .r1 { display: flex; align-items: center; gap: 10px; }
-    .wx-fl .rnd { width: 38px; height: 38px; background: var(--water); }
-    .wx-fl .rnd svg { width: 14px; height: 14px; }
-    .wx-fl .tt { flex: 1; min-width: 0; line-height: 1.25; }
-    .wx-fl .tt b { display: block; font-size: 15px; font-weight: 700; }
-    .wx-fl .tt small { display: block; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .wx-fl .seg { flex: none; margin: 0; padding: 3px; }
-    .wx-fl .seg button { padding: 5px 10px; font-size: 12.5px; white-space: nowrap; flex: none; }
-    .wx-fl input[type=range] { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 26px; margin: 4px 0 0; background: transparent; }
-    .wx-fl input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 99px; background: linear-gradient(90deg, rgba(17,24,39,.34) 0 2px, rgba(17,24,39,.13) 2px) 0 0 / calc(100% / 12) 100%; }
-    .wx-fl input[type=range]::-moz-range-track { height: 6px; border-radius: 99px; background: linear-gradient(90deg, rgba(17,24,39,.34) 0 2px, rgba(17,24,39,.13) 2px) 0 0 / calc(100% / 12) 100%; }
-    .wx-fl input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 10px; height: 22px; margin-top: -8px; border-radius: 5px; background: var(--water); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(17,24,39,.3); }
-    .wx-fl input[type=range]::-moz-range-thumb { width: 6px; height: 18px; border-radius: 5px; background: var(--water); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(17,24,39,.3); }
-    .wx-fl .ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: -2px; }
-    #wx-lgf.on { display: block; position: absolute; z-index: 4; left: 10px; bottom: calc(150px + env(safe-area-inset-bottom)); padding: 6px 8px 4px; border-radius: 12px; font-size: 9.5px; color: var(--muted);
-                 font-variant-numeric: tabular-nums; direction: ltr; pointer-events: none; transition: bottom .32s; }
+    .wxp.rdr[data-sheet="peek"] > .grab { height: 16px; }
+    .wxp.rdr[data-sheet="peek"] > .grab::after { top: 6px; width: 30px; height: 4px; margin-left: -15px; }
+    .wx-fl { padding: 3px 12px 0; }
+    .wx-fl .r1 { display: flex; align-items: center; gap: 8px; }
+    .wx-fl .rnd { width: 30px; height: 30px; background: var(--water); }
+    .wx-fl .rnd svg { width: 11px; height: 11px; }
+    .wx-fl .tt { flex: 1; min-width: 0; line-height: 1.2; }
+    .wx-fl .tt b { display: block; font-size: 13px; font-weight: 600; }
+    .wx-fl .tt small { display: block; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .wx-fl .seg { flex: none; margin: 0; padding: 2px; border-radius: 9px; background: rgba(17,24,39,.06); }
+    .wx-fl .seg button { padding: 3px 8px; font-size: 11.5px; font-weight: 500; white-space: nowrap; flex: none; border-radius: 7px; }
+    .wx-fl input[type=range] { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 20px; margin: 2px 0 0; background: transparent; }
+    .wx-fl input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 99px; background: linear-gradient(90deg, rgba(17,24,39,.3) 0 1.5px, rgba(17,24,39,.11) 1.5px) 0 0 / calc(100% / 12) 100%; }
+    .wx-fl input[type=range]::-moz-range-track { height: 4px; border-radius: 99px; background: linear-gradient(90deg, rgba(17,24,39,.3) 0 1.5px, rgba(17,24,39,.11) 1.5px) 0 0 / calc(100% / 12) 100%; }
+    .wx-fl input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 8px; height: 18px; margin-top: -7px; border-radius: 4px; background: var(--water); border: 1.5px solid #fff; box-shadow: 0 1px 3px rgba(17,24,39,.28); }
+    .wx-fl input[type=range]::-moz-range-thumb { width: 5px; height: 15px; border-radius: 4px; background: var(--water); border: 1.5px solid #fff; box-shadow: 0 1px 3px rgba(17,24,39,.28); }
+    .wx-fl .ends { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: -3px; }
+    #wx-lgf.on { display: block; position: absolute; z-index: 4; left: 16px; bottom: calc(105px + env(safe-area-inset-bottom)); padding: 5px 7px 3px; border-radius: 10px; font-size: 9px; color: var(--muted);
+                 background: rgba(255,255,255,.7); font-variant-numeric: tabular-nums; direction: ltr; pointer-events: none; transition: bottom .32s; }
     #wx-lgf.low { bottom: calc(64px + env(safe-area-inset-bottom)); }
-    #wx-lgf .st { display: flex; width: 112px; height: 5px; border-radius: 3px; overflow: hidden; }
+    #wx-lgf .st { display: flex; width: 96px; height: 4px; border-radius: 3px; overflow: hidden; }
     #wx-lgf .st span { flex: 1; }
     #wx-lgf .nm { display: flex; justify-content: space-between; margin-top: 2px; }
     .wxp .minis { grid-template-columns: repeat(4, minmax(0,1fr)); }
@@ -982,7 +985,7 @@
   // phones: the sheet follows the finger and settles on the nearest stop; pulled below the lowest stop it hides (the layer stays)
   HF.sheetDrag(panel, { get: () => panel.dataset.sheet || "half", set: sheet, scroller: () => panel.querySelector(".tp-b"),
     dismiss: () => { minimize(); HF.syncQuick(); },
-    stops: () => { const i = HF.safeInset(); return { peek: S.tab === "radar" ? 126 : 178 + i.bottom, half: innerHeight * .46, full: innerHeight - 70 - i.top }; } });
+    stops: () => { const i = HF.safeInset(); return { peek: S.tab === "radar" ? 84 : 178 + i.bottom, half: innerHeight * .46, full: innerHeight - 70 - i.top }; } });
 
   function render() {
     const scrollY = panel.querySelector(".tp-b")?.scrollTop || 0;
