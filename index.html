@@ -56,6 +56,9 @@ button { cursor: pointer; }
 .layers h3 { margin: 0 0 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
 .layers section + section { margin-top: 14px; }
 .seg { display: flex; background: rgba(17, 24, 39, .05); border-radius: 10px; padding: 3px; gap: 2px; }
+.ti { width: 16px; height: 16px; flex: none; }
+.seg button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.seg button[aria-pressed="false"] .ti { opacity: .75; }
 .seg button { flex: 1; border: 0; background: none; padding: 7px 4px; border-radius: 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
 .seg button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(17, 24, 39, .12); }
 .row { display: flex; align-items: center; justify-content: space-between; padding: 6px 0; font-size: 14px; cursor: pointer; }
@@ -316,14 +319,14 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
       <a class="chip waze" id="c-waze" target="_blank" rel="noopener">Waze</a>
       <a class="chip" id="c-gmaps" target="_blank" rel="noopener">Google Maps</a>
       <button class="chip" id="c-copy">העתקת נ״צ</button>
-      <button class="chip" id="c-share">שיתוף</button>
+      <button class="chip" id="c-share"><svg class="ti" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12.5V3m0 0L6.6 6.4M10 3l3.4 3.4M6 9H5a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 5 17h10a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 15 9h-1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>שיתוף</span></button>
       <button class="chip go" id="c-trip">נסיעה משותפת לכאן</button>
     </div>
     <button class="close" id="c-close" aria-label="סגירה"><svg viewBox="0 0 14 14" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l10 10M12 2 2 12"/></svg></button>
   </header>
   <div class="seg" id="c-tabs">
-    <button data-t="list" aria-pressed="true">נחלים</button>
-    <button data-t="wx" aria-pressed="false">תחזית</button>
+    <button data-t="list" aria-pressed="true"><svg class="ti" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5c3 0 3.5 3 6.5 3S12 5 15 5.5M3.5 10c3 .2 3.6 2.6 6.4 2.6s3.1-2.4 6.6-2.1M5 15.5c2.4 0 3 1.6 5.2 1.6s2.8-1.5 5.3-1.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>נחלים</button>
+    <button data-t="wx" aria-pressed="false"><svg class="ti" viewBox="0 0 20 20" aria-hidden="true"><circle cx="13.2" cy="6.3" r="2.6" fill="none" stroke="#f59e0b" stroke-width="1.5"/><path d="M5.2 15.5h8.3a3.1 3.1 0 0 0 .2-6.2 4.2 4.2 0 0 0-8 1.3 2.5 2.5 0 0 0-.5 4.9z" fill="#fff" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>תחזית</button>
   </div>
   <div class="pane" id="p-list"><ul class="list" id="c-list"></ul><button class="more" id="c-more"></button></div>
   <div class="pane" id="p-wx" hidden><div id="wx"></div></div>
@@ -933,7 +936,7 @@ async function shareImage() {
       const d0 = wx.days[0];
       if (d0.sunrise && d0.sunset) line(`זריחה ${d0.sunrise.slice(11, 16)} · שקיעה ${d0.sunset.slice(11, 16)} · רוח עד ${Math.round(d0.wind)} קמ״ש`, 26, "#6b6b70", 400);
       for (const al of wx.alerts) {   // measure, tint the box, then write the text on it
-        y += 8; const top = y; wrap(al, 26, "", 500, W - 2 * PAD - 40); const h = y - top;
+        y += 8; const top = y, was = real; real = false; wrap(al, 26, "", 500, W - 2 * PAD - 40); real = was; const h = y - top;
         if (real) { y = top; ctx.fillStyle = "rgba(245,158,11,.16)"; ctx.fillRect(PAD, top - 4, W - 2 * PAD, h + 14); ctx.fillStyle = "#f59e0b"; ctx.fillRect(R - 6, top - 4, 6, h + 14);
           const saveR = R; void saveR; ctx.save(); ctx.translate(-24, 0); wrap(al, 26, "#9a4a05", 500, W - 2 * PAD - 40); ctx.restore(); }
         y += 10;
@@ -1002,7 +1005,7 @@ function shareText() {
   const cur = current; if (!cur) return "";
   const lines = [`${cur.kind}: ${cur.name}`];
   const when = hebDate(); if (when) lines.push(when);
-  if (cur.meta) lines.push(cur.meta);
+  if (cur.meta && !(cur.nav && cur.meta.startsWith("ITM"))) lines.push(cur.meta);
   if (cur.nav && cur.ll) { const [x, y] = toITM.forward([cur.ll.lng, cur.ll.lat]); lines.push(`ITM ${Math.round(x)} / ${Math.round(y)} · ${cur.ll.lat.toFixed(5)}, ${cur.ll.lng.toFixed(5)}`, `Waze: ${wazeUrl(cur.ll)}`); }
   if (!$("p-wx").hidden && lastWx && lastWx.ll === cur.ll) {
     const d = lastWx.days[0], w = smartWx(d);
@@ -1012,7 +1015,7 @@ function shareText() {
 }
 $("c-share").addEventListener("click", async e => {
   if (!current) return;
-  const btn = e.currentTarget, old = btn.textContent; btn.textContent = "מכין תמונה…"; btn.disabled = true;
+  const btn0 = e.currentTarget, btn = btn0.querySelector("span") || btn0, old = btn.textContent; btn.textContent = "מכין תמונה…"; btn0.disabled = true;
   const url = location.href.split("?")[0], text = shareText(), title = current.name;
   try {
     const blob = await shareImage();
@@ -1022,10 +1025,10 @@ $("c-share").addEventListener("click", async e => {
     else if (file) {   // computer without a share sheet: save the picture and copy the text + link
       const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
       try { await navigator.clipboard.writeText(text + "\n" + url); } catch {}
-      btn.textContent = "התמונה נשמרה"; btn.disabled = false; setTimeout(() => btn.textContent = old, 1600); return;
+      btn.textContent = "התמונה נשמרה"; btn0.disabled = false; setTimeout(() => btn.textContent = old, 1600); return;
     }
-  } catch {}
-  btn.textContent = old; btn.disabled = false;
+  } catch (err) { if (err?.name !== "AbortError") console.warn("share failed", err); }
+  btn.textContent = old; btn0.disabled = false;
 });
 function setTab(t) {
   for (const b of $("c-tabs").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.t === t));
