@@ -193,7 +193,9 @@
     nomBusy = Date.now();
     const r = await fetch(`${NOMINATIM}?q=${encodeURIComponent(q)}&format=jsonv2&countrycodes=il,ps&accept-language=he&limit=6`);
     if (!r.ok) throw 0;
-    return (await r.json()).map(x => ({ name: x.name || x.display_name.split(",")[0], sub: x.display_name.split(",").slice(1, 3).join(",").trim(), lat: +(+x.lat).toFixed(6), lng: +(+x.lon).toFixed(6) }));
+    const towns = new Set(["city", "town", "village", "hamlet", "suburb", "municipality", "isolated_dwelling"]);
+    return (await r.json()).map(x => { const kind = towns.has(x.addresstype) || towns.has(x.type) ? "יישוב" : "";
+      return { name: x.name || x.display_name.split(",")[0], kind, sub: (kind ? "יישוב · " : "") + x.display_name.split(",").slice(1, 3).join(",").trim(), lat: +(+x.lat).toFixed(6), lng: +(+x.lon).toFixed(6) }; });
   }
   let pickCb = null;
   const api = window.HFPlanner = {
@@ -224,8 +226,10 @@
         const my = ++seq, raw = inp.value.trim(), q = HF.norm(raw), idx = await localPlaces();
         clearTimeout(geoTimer);
         if (!q) { ul.replaceChildren(...(meetFirst ? idx.filter(p => p.meet).slice(0, 60).map(item) : [])); return; }
+        const cc = HF.parseCoords?.(raw);   // coordinates typed in: that exact point
+        if (cc) { ul.replaceChildren(item({ name: `${cc.lat.toFixed(5)}, ${cc.lng.toFixed(5)}`, sub: HF.SYS_HE[cc.sys], lat: +cc.lat.toFixed(6), lng: +cc.lng.toFixed(6) })); return; }
         const local = findLocal(idx, q);
-        ul.replaceChildren(...local.map(item), raw.length >= 2 ? msg("מחפש גם ערים וכתובות…") : "");
+        ul.replaceChildren(raw.length >= 2 ? msg("מחפש ערים ויישובים…") : "", ...local.map(item));
         if (raw.length < 2) return;
         // addresses / towns from OpenStreetMap: after a pause in typing (the service allows 1 request a second)
         geoTimer = setTimeout(async () => {
@@ -233,9 +237,12 @@
           if (my !== seq) return;
           const seen = new Set(local.map(p => p.name));
           geo = geo.filter(g => !seen.has(g.name));
-          ul.replaceChildren(...local.map(item), ...geo.map(item));
+          // for driving, towns and settlements come first, then streams and points of interest
+          const town = g => /^(עיר|יישוב)/.test(g.kind || "") ? 0 : 1;
+          geo.sort((a, b) => town(a) - town(b));
+          ul.replaceChildren(...geo.map(item), ...local.map(item));
           if (!local.length && !geo.length) ul.append(msg("לא נמצא. נסו שם אחר, או \"בחירה במפה\"."));
-        }, now ? 0 : 900);
+        }, now ? 0 : 500);
       };
       inp.addEventListener("input", () => search());
       inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); inp.blur(); search(true); } });

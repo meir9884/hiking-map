@@ -235,7 +235,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
 
 <div class="top">
   <div class="search">
-    <input id="q" class="glass" type="search" placeholder="חיפוש נחל, אגן או מקום" autocomplete="off" aria-label="חיפוש">
+    <input id="q" class="glass" type="search" placeholder="חיפוש נחל, שביל, מקום או נ״צ" autocomplete="off" aria-label="חיפוש">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
     <ul class="results glass" id="results"></ul>
   </div>
@@ -358,6 +358,39 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
 // ================= setup =================
 proj4.defs("ITM", "+proj=tmerc +lat_0=31.7343936111111 +lon_0=35.2045169444444 +k=1.0000067 +x_0=219529.584 +y_0=626907.39 +ellps=GRS80 +towgs84=-24.0024,-17.1032,-17.8444,-0.33077,-1.85269,1.66969,5.4248 +units=m +no_defs");
 const toITM = proj4("EPSG:4326", "ITM");
+// old Israeli grid (Cassini, "רשת ישראל הישנה") and UTM zone 36N, for searching by coordinates
+proj4.defs("ICS", "+proj=cass +lat_0=31.73409694444445 +lon_0=35.20979805555556 +x_0=170251.555 +y_0=1126867.909 +a=6378300.789 +b=6356566.435 +towgs84=-275.722,94.7824,340.894,-8.001,-4.42,-11.821,1 +units=m +no_defs");
+proj4.defs("UTM36", "+proj=utm +zone=36 +datum=WGS84 +units=m +no_defs");
+// Any common coordinate text → { lng, lat, sys }. Google decimal ("31.778, 35.235", either order), degrees-minutes-seconds
+// (31°46'40"N 35°14'05"E), ITM (219036 631923, either order), old Israeli grid (169036 1131923), UTM 36N (36R 712345 3518765).
+function parseCoords(raw) {
+  const s = String(raw).replace(/[\u200e\u200f]/g, "").trim();
+  if (!/\d/.test(s) || /[א-ת]{3,}/.test(s.replace(/נ[״"]?צ|ITM|רשת|ישנה|חדשה/gi, ""))) return null;
+  const inIL = (lat, lng) => lat > 29 && lat < 33.6 && lng > 34 && lng < 36.2;
+  // degrees / minutes / seconds
+  const dms = [...s.matchAll(/(-?\d+(?:\.\d+)?)\s*°\s*(?:(\d+(?:\.\d+)?)\s*['′’]\s*)?(?:(\d+(?:\.\d+)?)\s*(?:["″”]|''))?\s*([NSEW])?/gi)];
+  if (dms.length === 2) {
+    const v = dms.map(m => { const d = Math.abs(+m[1]) + (+m[2] || 0) / 60 + (+m[3] || 0) / 3600, h = (m[4] || "").toUpperCase(); return { d: (h === "S" || h === "W" || m[1].startsWith("-")) ? -d : d, h }; });
+    let [lat, lng] = v[0].h === "E" || v[0].h === "W" || v[1].h === "N" || v[1].h === "S" ? [v[1].d, v[0].d] : [v[0].d, v[1].d];
+    if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { lat, lng, sys: "WGS84" };
+  }
+  let nums = (s.match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+  if (nums.length === 3 && Number.isInteger(nums[0]) && nums[0] <= 60 && /^\s*\d{1,2}\s*[A-Za-z]/.test(s)) nums = nums.slice(1);   // UTM zone in front
+  if (nums.length !== 2) return null;
+  let [a, b] = nums;
+  if (Math.abs(a) <= 180 && Math.abs(b) <= 180) {   // degrees
+    if (inIL(b, a)) [a, b] = [b, a];
+    return inIL(a, b) ? { lat: a, lng: b, sys: "WGS84" } : null;   // plain numbers: only around Israel, so "1 2" is not a place
+  }
+  const grid = (sys, x, y) => { const [lng, lat] = proj4(sys, "EPSG:4326", [x, y]); return inIL(lat, lng) ? { lat, lng, sys } : null; };
+  for (const [x, y] of [[a, b], [b, a]]) {
+    if (x >= 100000 && x <= 300000 && y >= 350000 && y <= 850000) return grid("ITM", x, y);
+    if (x >= 50000 && x <= 300000 && y >= 850000 && y <= 1400000) return grid("ICS", x, y);
+    if (x >= 500000 && x <= 900000 && y >= 3200000 && y <= 3800000) return grid("UTM36", x, y);
+  }
+  return null;
+}
+const SYS_HE = { WGS84: "נ״צ גאוגרפי (Google)", ITM: "נ״צ ITM (רשת ישראל החדשה)", ICS: "נ״צ רשת ישראל הישנה", UTM36: "נ״צ UTM 36N" };
 const demSource = new mlcontour.DemSource({ url: "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png", encoding: "terrarium", maxzoom: 13, worker: true });
 demSource.setupMaplibre(maplibregl);
 const RASTERS = {
@@ -871,9 +904,9 @@ async function shareImage() {
       if (cur2) { y += size; if (real) { ctx.fillStyle = color; ctx.fillText(cur2, R, y); } y += size * 0.35; }
     };
     ctx.direction = "rtl"; ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
-    // header: kind on the right, Hebrew date on the left
+    // header: the kind of place
     setF(30, 700); y += 30;
-    if (real) { ctx.fillStyle = "#0b6bcb"; ctx.fillText(cur.kind, R, y); if (when) { setF(26, 500); ctx.fillStyle = "#6b6b70"; ctx.textAlign = "left"; ctx.fillText(when, PAD, y); ctx.textAlign = "right"; } }
+    if (real) { ctx.fillStyle = "#0b6bcb"; ctx.fillText(cur.kind, R, y); }
     y += 18;
     line(cur.name, 66, "#1d1d1f", 800);
     if (cur.en) line(cur.en, 30, "#6b6b70", 400);
@@ -894,7 +927,9 @@ async function shareImage() {
     if (wx) {
       y += 34;
       if (real) { ctx.strokeStyle = "#e6e3da"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(PAD, y); ctx.lineTo(R, y); ctx.stroke(); }
-      y += 14; line("תחזית ל-7 ימים", 30, "#1d1d1f", 700);
+      y += 14;
+      if (real && when) { setF(26, 500); ctx.fillStyle = "#6b6b70"; ctx.textAlign = "left"; ctx.fillText(when, PAD, y + 30); ctx.textAlign = "right"; }   // the date belongs to the forecast
+      line("תחזית ל-7 ימים", 30, "#1d1d1f", 700);
       const d0 = wx.days[0];
       if (d0.sunrise && d0.sunset) line(`זריחה ${d0.sunrise.slice(11, 16)} · שקיעה ${d0.sunset.slice(11, 16)} · רוח עד ${Math.round(d0.wind)} קמ״ש`, 26, "#6b6b70", 400);
       for (const al of wx.alerts) {   // measure, tint the box, then write the text on it
@@ -1285,6 +1320,7 @@ async function buildIndex() {
 }
 let hits = [], active = -1;
 async function search(q) {
+  geoSeq++; clearTimeout(geoT);
   const ul = $("results"), n = norm(q);
   if (n.length < 2) { ul.classList.remove("open"); return; }
   const idx = await buildIndex();
@@ -1293,28 +1329,64 @@ async function search(q) {
   for (const o of idx) {
     let score = 0;
     for (const k of o.keys) score = Math.max(score, k === n ? 4 : k.startsWith(n) || strip(k).startsWith(n) ? 3 : k.includes(" " + n) ? 2 : k.includes(n) ? 1 : 0);
-    if (score) hits.push([score + (o.t === "meet" ? 0.25 : o.t === "park" ? (o.f.properties.k === "h" ? 0.22 : 0.05) : 0) + (o.t === "basin" ? 0.3 : o.t === "stream" ? 0.2 : o.t === "trail" ? 0.1 : 0), o]);
+    // streams and basins first, then trails, then points of interest and parking; towns and streets come last (below)
+    if (score) hits.push([score + ({ basin: 0.9, stream: 0.85, trail: 0.6, poi: 0.4, meet: 0.3, park: o.f.properties.k === "h" ? 0.25 : 0.2 })[o.t], o]);
   }
   const seen = new Set();
   hits = hits.sort((a, b) => b[0] - a[0]).map(h => h[1]).filter(o => { const k = o.label + "|" + (o.f.properties.name || o.f.properties.en); return !seen.has(k) && seen.add(k); }).slice(0, 8);
+  const cc = parseCoords(q);
+  if (cc) hits = [{ t: "coord", label: SYS_HE[cc.sys], f: { properties: { name: `${cc.lat.toFixed(5)}, ${cc.lng.toFixed(5)}` }, geometry: { type: "Point", coordinates: [cc.lng, cc.lat] } } }];
+  renderHits(q, cc ? "" : "מחפש גם ערים ורחובות…");
+  if (cc || q.trim().length < 2) return;
+  // towns and streets from OpenStreetMap, always below the map's own results (after a pause in typing)
+  const my = ++geoSeq;
+  clearTimeout(geoT); geoT = setTimeout(async () => {
+    const geo = await geocodeMain(q).catch(() => []);
+    if (my !== geoSeq) return;
+    const names = new Set(hits.map(o => o.f.properties.name));
+    hits = hits.concat(geo.filter(g => !names.has(g.f.properties.name)).slice(0, 5));
+    renderHits(q, "");
+  }, 700);
+}
+let geoSeq = 0, geoT = 0, nomLast = 0;
+async function geocodeMain(q) {
+  const wait = 1100 - (Date.now() - nomLast); if (wait > 0) await new Promise(r => setTimeout(r, wait));   // Nominatim: 1 request a second
+  nomLast = Date.now();
+  const r = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=jsonv2&countrycodes=il,ps&accept-language=he&limit=6`);
+  if (!r.ok) return [];
+  const town = new Set(["city", "town", "village", "hamlet", "suburb", "neighbourhood", "isolated_dwelling", "municipality"]);
+  return (await r.json()).map(x => ({ t: "geo", label: town.has(x.addresstype) || town.has(x.type) ? "יישוב" : x.category === "highway" || x.addresstype === "road" ? "רחוב / דרך" : "מקום",
+    sub: x.display_name.split(",").slice(1, 3).join(",").trim(),
+    f: { properties: { name: x.name || x.display_name.split(",")[0] }, geometry: { type: "Point", coordinates: [+(+x.lon).toFixed(6), +(+x.lat).toFixed(6)] } } }));
+}
+function renderHits(q, note) {
+  const ul = $("results");
   active = -1;
   ul.replaceChildren();
-  if (!hits.length) { const li = document.createElement("li"); li.className = "none"; li.textContent = "לא נמצאו תוצאות"; ul.append(li); }
+  if (!hits.length && !note) { const li = document.createElement("li"); li.className = "none"; li.textContent = "לא נמצאו תוצאות"; ul.append(li); }
   hits.forEach((o, i) => {
     const li = document.createElement("li"), b = document.createElement("button");
     const p = o.f.properties, latin = /[a-z]/i.test(q);
     const nm = document.createElement("span"); nm.className = "rn"; nm.textContent = latin && p.en ? `${p.en} · ${p.name}` : p.name || p.en;
-    const t = document.createElement("span"); t.className = "rt"; t.textContent = o.label;
+    const t = document.createElement("span"); t.className = "rt"; t.textContent = o.sub ? `${o.label} · ${o.sub}` : o.label;
     b.append(nm, t); b.addEventListener("click", () => choose(i));
     li.append(b); ul.append(li);
   });
+  if (note) { const li = document.createElement("li"); li.className = "none"; li.textContent = note; ul.append(li); }
   ul.classList.add("open");
 }
 function choose(i) {
   const o = hits[i]; if (!o) return;
   $("results").classList.remove("open"); $("q").blur();
   const g = o.f.geometry, p = o.f.properties;
-  if (o.t === "poi") {
+  if (o.t === "coord") {   // like a long press there: pin, forecast, coordinates, navigation
+    const ll = { lng: g.coordinates[0], lat: g.coordinates[1] };
+    map.flyTo({ center: g.coordinates, zoom: Math.max(map.getZoom(), 14), duration: 800 });
+    toggleLayers(false); selectPoint(ll); dropPin(ll); setTab("wx");
+  } else if (o.t === "geo") {
+    map.flyTo({ center: g.coordinates, zoom: Math.max(map.getZoom(), o.label === "יישוב" ? 13 : 15), duration: 800 });
+    selectPlace(o.label, p.name, o.sub || "", g.coordinates);
+  } else if (o.t === "poi") {
     map.flyTo({ center: g.coordinates, zoom: Math.max(map.getZoom(), 14), duration: 800 });
     selectPoi(p, { lng: g.coordinates[0], lat: g.coordinates[1] });
   } else if (o.t === "meet") {
@@ -1906,7 +1978,7 @@ function tilesFor(b, z0, z1) {
 }
 // everything besides map tiles that the page needs with no network: data, scripts, fonts for labels, icons
 function offlineExtras() {
-  const urls = ["./", "index.html", "planner.js?v=17", "weather.js?v=2", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
+  const urls = ["./", "index.html", "planner.js?v=18", "weather.js?v=2", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
     ...["streams", "basins_main", "basins_main_labels", "basins_sub", "basins_sub_labels", "pois", "trails", "zones", "meet", "parking"].map(n => `data/${n}.js`)];
   for (const sc of document.querySelectorAll("script[src], link[rel=stylesheet][href]")) urls.push(sc.src || sc.href);
   const st = map.getStyle(), gl = st?.glyphs;
@@ -1985,12 +2057,12 @@ map.on("move", () => { if (!matchMedia("(hover: hover)").matches) showCoords(map
 map.on("load", () => { showCoords(map.getCenter()); document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"); });
 
 // small API for the trip planner (planner.js)
-window.HF = { map, store, loadData, buildIndex, fitTo, closeCard, toggleLayers, alertHint, wazeUrl, gmapsUrl, norm, emptyFC,
+window.HF = { map, store, loadData, buildIndex, parseCoords, SYS_HE, fitTo, closeCard, toggleLayers, alertHint, wazeUrl, gmapsUrl, norm, emptyFC,
   hint(msg, ms = 3000) { const h = $("hint"); h.classList.remove("err"); h.textContent = msg; h.classList.add("show"); if (ms) setTimeout(hideHint, ms); },
   hideHint };
 }
 </script>
-<script src="planner.js?v=17"></script>
+<script src="planner.js?v=18"></script>
 <script src="weather.js?v=2"></script>
 <script>document.getElementById("wx-open")?.addEventListener("click", () => window.HFWeather?.open("radar"));</script>
 </body>
