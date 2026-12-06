@@ -151,7 +151,26 @@ body.routing .basin-pop { display: none; }
 .wx-days .p.hi { color: var(--water); font-weight: 600; }
 .wx-days .sub { grid-column: 1 / -1; font-size: 12px; color: var(--muted); margin-top: -3px; }
 .wx-days .sub b { font-weight: 600; color: var(--ink); }
-.wx-sun { padding: 0 8px 8px; font-size: 12px; color: var(--muted); }
+.wx-sun { padding: 0 8px 8px; font-size: 12px; color: var(--muted); display: flex; gap: 14px; align-items: center; }
+.wx-sun span { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+.wx-sun svg { width: 20px; height: 20px; flex: none; }
+/* v51: a tap on a day opens its hours: sky, temperature and how hard the rain is */
+.wx-tip { padding: 0 8px 6px; font-size: 11.5px; color: var(--faint); }
+.wx-days li { cursor: pointer; }
+.wx-days li[aria-expanded="true"] .d { color: var(--water); }
+.wx-days .p svg { width: 9px; height: 11px; vertical-align: -1px; margin-inline-end: 2px; }
+.wx-hr { grid-column: 1 / -1; background: rgba(17,24,39,.055); border-radius: 12px; padding: 9px 6px 7px; margin-top: 3px; font-size: 11px; color: var(--muted); cursor: default; }
+.wx-hr .hsum { padding: 0 5px 7px; font-size: 12.5px; color: var(--ink); font-weight: 600; line-height: 1.4; }
+.wx-hr .hsum small { font-weight: 400; color: var(--muted); font-size: 12px; }
+.wx-hr .hrs { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); text-align: center; }
+.wx-hr .hrs > div { display: flex; flex-direction: column; align-items: center; gap: 1px; font-variant-numeric: tabular-nums; }
+.wx-hr .hrs .ic svg { width: 24px; height: 24px; display: block; }
+.wx-hr .dg { color: var(--ink); font-weight: 600; font-size: 12px; }
+.wx-hr .bar { height: 26px; width: 100%; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid rgba(17,24,39,.12); }
+.wx-hr .bar i { width: 62%; border-radius: 3px 3px 0 0; }
+.wx-hr .mm { min-height: 1.25em; font-size: 10.5px; }
+.wx-hr .lg { display: flex; gap: 10px; justify-content: center; padding-top: 5px; font-size: 10.5px; }
+.wx-hr .lg i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-inline-end: 3px; }
 .wx-alert.up { background: #eef4ff; color: #1e3a8a; }
 .wx-old { margin: 0 8px 8px; font-size: 12px; color: #8a4b00; }
 
@@ -363,7 +382,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="rec"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="3.6" fill="#dc2626"/></svg>הקלטת מסלול</button>
   <button type="button" data-t="trip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17v2M17.5 17v2M4 13l1.6-4.6A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.4L20 13v4H4z"/></svg>נסיעה משותפת</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
-  <div class="ver">גרסה 50</div>
+  <div class="ver">גרסה 51</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -422,7 +441,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <div class="status" id="off-status"></div>
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
-  <div class="ver">גרסה 50</div>
+  <div class="ver">גרסה 51</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -1407,6 +1426,7 @@ const WXI = (() => {
     fog: svg(cloud(-2) + `<g stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round"><path d="M7 23h16M9 27h12"/></g>`),
     shower: svg(sun(20, 9, 4, true) + cloud(0) + drops(1)), rain1: svg(cloud(0) + drops(1)), rain2: svg(cloud(0, "#94a3b8", "#64748b") + drops(2)),
     rain3: svg(cloud(0, "#64748b", "#475569") + drops(3)), storm: svg(cloud(0, "#64748b", "#475569") + `<path d="M16 19l-3 5h3l-2 5 5-7h-3l2-3z" fill="#facc15" stroke="#ca8a04" stroke-width=".6"/>`),
+    moon: svg(`<path d="M21 18.2A8.2 8.2 0 0 1 12 7.2a8.2 8.2 0 1 0 9 11z" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.2" stroke-linejoin="round"/>`),
     snow: svg(cloud(0) + flakes(2)), snow2: svg(cloud(0, "#94a3b8", "#64748b") + flakes(3)),
   };
 })();
@@ -1502,6 +1522,50 @@ async function loadForecast(ll) {
   renderForecast(combine(main.j), main, nearestIms(imsFresh, ll), imsFresh, up);
 }
 
+// ---- the hours of one day (opened by a tap on its row): sky, temperature, and when and how hard it rains ----
+const hourIcon = (c, day) => c >= 95 ? "storm" : (c >= 71 && c <= 77) || c === 85 || c === 86 ? "snow" : c === 65 || c === 82 ? "rain3" : c === 63 || c === 81 ? "rain2"
+  : (c >= 51 && c <= 67) || c === 80 ? "rain1" : c === 45 || c === 48 ? "fog" : c === 3 ? "cloud" : c === 2 ? (day ? "partly" : "cloud") : day ? "sun" : "moon";
+const RAIN_LV = [[7.6, "גשם חזק", "#1d4ed8"], [2.5, "גשם בינוני", "#3b82f6"], [0.5, "גשם קל", "#7fb2f5"], [0, "טפטוף", "#b6d3f8"]];   // mm per hour
+const rainLv = r => RAIN_LV.find(v => r >= v[0]);
+async function dayHours(li, date, ll) {
+  const was = li.querySelector(".wx-hr");
+  for (const o of li.parentNode.querySelectorAll(".wx-hr")) { o.parentNode.setAttribute("aria-expanded", "false"); o.remove(); }   // one day open at a time
+  if (was) return;
+  li.setAttribute("aria-expanded", "true");
+  const box = el("div", "wx-hr", "טוען את השעות…"); li.append(box);
+  if (mobile.matches && $("card").dataset.sheet !== "full") setSheet("full");
+  let r;
+  try {   // one point, one model: a single small request, kept for an hour
+    r = await getJSON(`${OM}?latitude=${ll.lat.toFixed(3)}&longitude=${ll.lng.toFixed(3)}&hourly=weather_code,temperature_2m,precipitation,is_day&timezone=Asia%2FJerusalem&forecast_days=7`,
+      "hf_wxh_" + ll.lat.toFixed(2) + "," + ll.lng.toFixed(2), 3600e3);
+  } catch (e) { if (box.isConnected) box.textContent = e.status === 429 ? "שירות התחזית הגיע למכסה היומית מהרשת הזו. נסו ברשת אחרת או מחר." : "אין חיבור לרשת, אי אפשר לטעון את השעות."; return; }
+  if (!box.isConnected) return;
+  const H = r.j.hourly, i0 = H.time.indexOf(date + "T00:00");
+  if (i0 < 0) { box.textContent = "אין פירוט שעות ליום הזה."; return; }
+  const P = H.precipitation.slice(i0, i0 + 24).map(v => v || 0), wet = P.map((v, h) => v >= 0.1 ? h : -1).filter(h => h >= 0);
+  const total = P.reduce((a, b) => a + b, 0), peak = Math.max(...P), hh = h => String(h).padStart(2, "0") + ":00";
+  const sm = el("div", "hsum");
+  if (wet.length) { sm.append(`${rainLv(peak)[1]} · מ-${hh(wet[0])} עד ${hh(wet[wet.length - 1] + 1)} `); sm.append(el("small", "", `· שיא ${mmTxt(peak)} מ״מ בשעה, בסך הכול ${mmTxt(total)} מ״מ`)); }
+  else sm.append("בלי גשם ביום הזה");
+  const grid = el("div", "hrs"), slots = [], top = Math.max(3, ...Array.from({ length: 8 }, (_, s) => P[s * 3] + P[s * 3 + 1] + P[s * 3 + 2]));
+  for (let s = 0; s < 8; s++) {
+    const a = i0 + s * 3, mm = P[s * 3] + P[s * 3 + 1] + P[s * 3 + 2], pk = Math.max(P[s * 3], P[s * 3 + 1], P[s * 3 + 2]);
+    const k = pk >= 0.1 ? a + [0, 1, 2].find(j => P[s * 3 + j] === pk) : a + 1;      // the rainiest hour speaks for its three hours
+    const col = el("div"), bar = el("div", "bar");
+    if (mm >= 0.1) { const b = el("i"); b.style.height = Math.max(3, Math.round(26 * mm / top)) + "px"; b.style.background = rainLv(pk)[2]; bar.append(b); }
+    col.append(el("span", "", String(s * 3).padStart(2, "0")), wxIcon(hourIcon(H.weather_code[k], H.is_day[k])), el("span", "dg", Math.round((H.temperature_2m[a] + H.temperature_2m[a + 1] + H.temperature_2m[a + 2]) / 3) + "°"));
+    if (wet.length) col.append(bar, el("span", "mm", mm >= 0.1 ? mmTxt(mm) : ""));
+    grid.append(col);
+  }
+  box.replaceChildren(sm, grid);
+  if (wet.length) {
+    const lg = el("div", "lg"); lg.append("מ״מ בשלוש שעות ·");
+    for (const [, t, c] of [...RAIN_LV].reverse()) { const sp = el("span"), i = el("i"); i.style.background = c; sp.append(i, t); lg.append(sp); }
+    box.append(lg);
+  }
+  box.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
 function el(tag, cls, txt) { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
 function renderForecast(days, meta, imsLoc, ims, up) {
   const box = $("wx"), d0 = days[0];
@@ -1513,7 +1577,11 @@ function renderForecast(days, meta, imsLoc, ims, up) {
   const now = el("div", "wx-now"), w0 = smartWx(d0);
   now.append(wxIcon(w0.i), el("b", "", Math.round(d0.tmax) + "°"), el("span", "", `${w0.t} · לילה ${Math.round(d0.tmin)}° · רוח ${Math.round(d0.wind)} קמ״ש`));
   box.append(now);
-  if (d0.sunrise && d0.sunset) box.append(el("div", "wx-sun", `זריחה ${d0.sunrise.slice(11, 16)} · שקיעה ${d0.sunset.slice(11, 16)}`));
+  if (d0.sunrise && d0.sunset) {
+    const sun = el("div", "wx-sun"), ic = up => `<svg viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 19h19" stroke="#94a3b8"/><path d="M7 19a5 5 0 0 1 10 0" fill="#fde68a"/><path d="M3.5 14.5l1.8.8M20.5 14.5l-1.8.8M6.2 10.2l1.3 1.4M17.8 10.2l-1.3 1.4"/><path d="${up ? "M12 9V3.5M9.6 5.9 12 3.5l2.4 2.4" : "M12 3.5V9M9.6 6.6 12 9l2.4-2.4"}" stroke="#d97706"/></svg>`;
+    for (const [up, lbl, t] of [[true, "זריחה", d0.sunrise], [false, "שקיעה", d0.sunset]]) { const sp = el("span"); sp.innerHTML = ic(up); sp.append(`${lbl} ${t.slice(11, 16)}`); sun.append(sp); }
+    box.append(sun);
+  }
 
   const heavy = days.map((x, i) => [dayName(x.t, i), x.mm, x.chance]).filter(x => x[1] >= HEAVY);
   if (heavy.length) box.append(el("div", "wx-alert", `גשם משמעותי כאן: ${heavy.map(([n, mm, c]) => `${n} ${Math.round(mm)} מ״מ (${c}%)`).join(", ")}. נחלים עלולים לזרום בשיטפון. בדקו התרעות רשמיות לפני יציאה.`));
@@ -1523,12 +1591,15 @@ function renderForecast(days, meta, imsLoc, ims, up) {
   }
 
   const imsBy = new Map((imsLoc?.d || []).map(r => [r[0], r]));
-  const ul = el("ul", "wx-days");
+  box.append(el("div", "wx-tip", "לחיצה על יום מציגה את השעות שלו · האחוז משמאל הוא הסיכוי לגשם"));
+  const ul = el("ul", "wx-days"), llNow = current?.ll;
   days.forEach((x, i) => {
     const li = el("li");
     const tt = el("span", "t"); tt.append(el("small", "", Math.round(x.tmin) + "° "), document.createTextNode(Math.round(x.tmax) + "°"));
     const w = smartWx(x);
-    li.append(el("span", "d", dayName(x.t, i)), wxIcon(w.i), el("span", "c", w.t), tt, el("span", "p" + (x.chance >= 60 ? " hi" : ""), x.chance >= 5 ? x.chance + "%" : ""));
+    li.append(el("span", "d", dayName(x.t, i)), wxIcon(w.i), el("span", "c", w.t), tt, (() => { const p = el("span", "p" + (x.chance >= 60 ? " hi" : "")); if (x.chance >= 5) { p.innerHTML = '<svg viewBox="0 0 9 11" fill="currentColor" aria-hidden="true"><path d="M4.5 0C6 2.4 8.5 4.6 8.5 7a4 4 0 0 1-8 0C.5 4.6 3 2.4 4.5 0z"/></svg>'; p.append(x.chance + "%"); p.title = "סיכוי לגשם"; } return p; })());
+    li.setAttribute("role", "button"); li.setAttribute("aria-expanded", "false");
+    li.addEventListener("click", e => { if (!e.target.closest(".wx-hr") && llNow) dayHours(li, x.t, llNow); });
     const im = imsBy.get(x.t);
     if (x.mm >= 0.3 || x.wet > 0 || im?.[1] >= 0.5) {
       const sub = el("div", "sub");
