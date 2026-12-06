@@ -455,7 +455,9 @@ map.on("style.load", () => {
 
   for (const [k, r] of Object.entries(RASTERS)) {
     map.addSource("r-" + k, { type: "raster", tiles: r.tiles, tileSize: 256, maxzoom: r.maxzoom, attribution: r.attribution });
-    map.addLayer({ id: "r-" + k, type: "raster", source: "r-" + k, layout: { visibility: "none" } });
+    // right above the background: the topo/hiking rasters are a base map, so streams, trails, basins and icons stay on top
+    const firstAboveBg = map.getStyle().layers.find(l => l.type !== "background")?.id;
+    map.addLayer({ id: "r-" + k, type: "raster", source: "r-" + k, layout: { visibility: "none" } }, firstAboveBg);
   }
   map.addSource("dem", { type: "raster-dem", encoding: "terrarium", tiles: [demSource.sharedDemProtocolUrl], tileSize: 256, maxzoom: 13 });
   map.addLayer({ id: "hillshade", type: "hillshade", source: "dem", paint: { "hillshade-exaggeration": 0.5, "hillshade-shadow-color": "#5a5242", "hillshade-highlight-color": "#fffbe8", "hillshade-accent-color": "#5a5242" } }, firstRoad);
