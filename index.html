@@ -151,6 +151,7 @@ body.routing .basin-pop { display: none; }
 .wx-days .p.hi { color: var(--water); font-weight: 600; }
 .wx-days .sub { grid-column: 1 / -1; font-size: 12px; color: var(--muted); margin-top: -3px; }
 .wx-days .sub b { font-weight: 600; color: var(--ink); }
+#c-watch.on { background: #0b6bcb; color: #fff; border-color: transparent; }
 .wx-sun { padding: 0 8px 8px; font-size: 12px; color: var(--muted); display: flex; gap: 14px; align-items: center; }
 .wx-sun span { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
 .wx-sun svg { width: 20px; height: 20px; flex: none; }
@@ -382,7 +383,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="rec"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="3.6" fill="#dc2626"/></svg>הקלטת מסלול</button>
   <button type="button" data-t="trip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17v2M17.5 17v2M4 13l1.6-4.6A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.4L20 13v4H4z"/></svg>נסיעה משותפת</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
-  <div class="ver">גרסה 56</div>
+  <div class="ver">גרסה 57</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -441,7 +442,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <div class="status" id="off-status"></div>
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
-  <div class="ver">גרסה 56</div>
+  <div class="ver">גרסה 57</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -973,14 +974,25 @@ function openCard({ kind, name, en, ar, meta, list, ll, nav }) {
   hideHint();
 }
 // "follow this stream": everyone has a list of their own with the Telegram bot (tools/watch.mjs), so the button
-// opens the bot with the request already typed. data/watch.json only says what the bot is called.
+// opens the bot with the request already typed. data/watch.json only says what the bot is called. The site cannot
+// know who is looking at it, so this phone remembers by itself which streams were sent to the bot from here.
 let watchBot = "";
+const watchMine = () => { try { return JSON.parse(localStorage.getItem("hf_watch") || "[]"); } catch { return []; } };
 fetch("data/watch.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null).then(j => { watchBot = j?.bot || ""; syncWatch(); }).catch(() => {});
 function syncWatch() {
   const b = $("c-watch"), ok = !!(watchBot && current?.kind === "נחל");
-  b.hidden = !ok;
-  if (ok) b.href = `https://t.me/${watchBot}?text=${encodeURIComponent("הוסף " + current.name)}`;
+  b.hidden = !ok; if (!ok) return;
+  const on = watchMine().includes(current.name);
+  b.classList.toggle("on", on); b.querySelector("span").textContent = on ? "במעקב" : "מעקב";
+  b.title = on ? "לחיצה מסירה את הנחל מהמעקב" : "קבלת הודעה בטלגרם כשהתחזית של הנחל משתנה";
+  b.href = `https://t.me/${watchBot}?text=${encodeURIComponent((on ? "הסר " : "הוסף ") + current.name)}`;
 }
+$("c-watch").addEventListener("click", () => {   // the link opens Telegram; here we only remember it
+  if (!current) return;
+  const l = watchMine(), k = l.indexOf(current.name); if (k < 0) l.push(current.name); else l.splice(k, 1);
+  try { localStorage.setItem("hf_watch", JSON.stringify(l.slice(-60))); } catch { }
+  setTimeout(syncWatch, 400);
+});
 function closeCard() {
   clearSel(); current = null; $("card").classList.remove("open");
   const wx = window.HFWeather, fl = window.HFFlood;
