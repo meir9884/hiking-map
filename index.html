@@ -363,7 +363,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="rec"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="3.6" fill="#dc2626"/></svg>הקלטת מסלול</button>
   <button type="button" data-t="trip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17v2M17.5 17v2M4 13l1.6-4.6A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.4L20 13v4H4z"/></svg>נסיעה משותפת</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
-  <div class="ver">גרסה 49</div>
+  <div class="ver">גרסה 50</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -422,7 +422,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <div class="status" id="off-status"></div>
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
-  <div class="ver">גרסה 49</div>
+  <div class="ver">גרסה 50</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -1426,11 +1426,11 @@ async function getJSON(url, key, maxAge) {
   const hit = key && store.get(key);
   if (hit && Date.now() - hit.t < maxAge) return hit;
   try {
-    const r = await fetch(url); if (!r.ok) throw 0;
+    const r = await fetch(url); if (!r.ok) throw r.status;
     const v = { t: Date.now(), j: await r.json() };
     if (key) store.set(key, v);
     return v;
-  } catch { if (hit) return { ...hit, stale: true }; throw new Error("net"); }
+  } catch (e) { if (hit) return { ...hit, stale: true }; const er = new Error("net"); er.status = e; throw er; }   // 429 = the forecast service's daily quota
 }
 
 // one daily row per date, combining the models
@@ -1494,9 +1494,10 @@ async function loadForecast(ll) {
   const box = $("wx"), req = ++wxReq, key = "hf_wx_" + ll.lat.toFixed(2) + "," + ll.lng.toFixed(2);
   box.innerHTML = '<div class="empty">טוען תחזית…</div>';
   const url = `${OM}?latitude=${ll.lat.toFixed(3)}&longitude=${ll.lng.toFixed(3)}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset&models=${MODELS.map(m => m[0]).join(",")}&timezone=Asia%2FJerusalem&forecast_days=7`;
-  const [main, ims, up] = await Promise.all([getJSON(url, key, 3600e3).catch(() => null), loadIms(), upstreamRain(ll)]);
+  let quota = false;
+  const [main, ims, up] = await Promise.all([getJSON(url, key, 3600e3).catch(e => { quota = e.status === 429; return null; }), loadIms(), upstreamRain(ll)]);
   if (req !== wxReq) return;
-  if (!main) { box.innerHTML = '<div class="empty">אין חיבור לרשת ואין תחזית שמורה לנקודה הזו.</div>'; return; }
+  if (!main) { box.innerHTML = `<div class="empty">${quota ? "שירות התחזית (Open-Meteo) הגיע למכסת הבקשות היומית מהרשת הזו. הוא חוזר לעבוד מחר, ובינתיים הוא עובד ברשת אחרת, למשל סלולרית." : "אין חיבור לרשת ואין תחזית שמורה לנקודה הזו."}</div>`; return; }
   const imsFresh = ims && (!ims.ts || Date.now() / 1000 - ims.ts < 30 * 3600) ? ims : null;   // never show an outdated IMS forecast
   renderForecast(combine(main.j), main, nearestIms(imsFresh, ll), imsFresh, up);
 }
@@ -2349,7 +2350,7 @@ function tilesFor(b, z0, z1) {
 }
 // everything besides map tiles that the page needs with no network: data, scripts, fonts for labels, icons
 function offlineExtras() {
-  const urls = ["./", "index.html", "planner.js?v=19", "flood.js?v=8", "weather.js?v=13", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
+  const urls = ["./", "index.html", "planner.js?v=19", "flood.js?v=9", "weather.js?v=14", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
     ...["streams", "basins_main", "basins_main_labels", "basins_sub", "basins_sub_labels", "pois", "trails", "zones", "meet", "parking", "flood"].map(n => `data/${n}.js`)];
   for (const sc of document.querySelectorAll("script[src], link[rel=stylesheet][href]")) urls.push(sc.src || sc.href);
   const st = map.getStyle(), gl = st?.glyphs;
@@ -2434,8 +2435,8 @@ window.HF = { sheetDrag, safeInset, syncQuick, fitPad, map, store, getJSON, $, m
 }
 </script>
 <script src="planner.js?v=19"></script>
-<script src="flood.js?v=8"></script>
-<script src="weather.js?v=13"></script>
+<script src="flood.js?v=9"></script>
+<script src="weather.js?v=14"></script>
 <script>document.getElementById("wx-open")?.addEventListener("click", () => window.HFWeather?.open("radar"));</script>
 </body>
 </html>

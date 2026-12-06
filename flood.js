@@ -463,7 +463,7 @@
       draw(); renderPanel(summary());
     } catch (e) {
       console.warn(e);
-      panel.replaceChildren(tabs(), el("div", "empty", "לא הצלחתי לקבל את תחזית הגשם. בדקו חיבור לרשת ונסו שוב."));
+      panel.replaceChildren(tabs(), el("div", "empty", e?.status === 429 ? "שירות התחזית (Open-Meteo) הגיע למכסת הבקשות היומית מהרשת הזו. הוא חוזר לעבוד מחר, ובינתיים הוא עובד ברשת אחרת, למשל סלולרית." : "לא הצלחתי לקבל את תחזית הגשם. בדקו חיבור לרשת ונסו שוב."));
     }
   }
   function minimize() { if (F.on) { F.min = true; panel?.classList.remove("open"); } }

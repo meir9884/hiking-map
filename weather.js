@@ -134,6 +134,18 @@
   const timeLbl = t => { const p = ilParts(t); return `${pad(p.H)}:${pad(p.M)}`; };
   const fullLbl = t => { const p = ilParts(t); return `יום ${DAYS[p.wd]} ${p.d}.${p.m}.${String(p.y).slice(2)} · ${pad(p.H)}:${pad(p.M)}`; };
   const agoLbl = t => { const m = Math.round((Date.now() - t) / 60e3); return m < 60 ? `לפני ${m} דק׳` : m < 48 * 60 ? `לפני ${Math.floor(m / 60)}:${pad(m % 60)} שע׳` : `לפני ${Math.round(m / 1440)} ימים`; };
+  // The country-wide grid is 411 points, and the forecast service counts every point as a request against a daily quota.
+  // So a grid answer is kept on the device (Cache API) and reused until it is `ttl` old; a failed fetch falls back to the kept copy.
+  async function cachedJSON(url, key, ttl, ms) {
+    const K = "https://hf.local/wx/" + key; let c = null, hit = null;
+    try { c = await caches.open("hf-data"); hit = await c.match(K); } catch { }
+    if (hit && Date.now() - (+hit.headers.get("x-t") || 0) < ttl) return hit.json();
+    try {
+      const j = await getJSON(url, ms);
+      try { await c?.put(K, new Response(JSON.stringify(j), { headers: { "content-type": "application/json", "x-t": String(Date.now()) } })); } catch { }
+      return j;
+    } catch (e) { if (hit) return hit.json(); throw e; }
+  }
   async function getJSON(url, ms = 30000) {
     const ac = new AbortController(), to = setTimeout(() => ac.abort(), ms);
     try { const r = await fetch(url, { signal: ac.signal }); if (!r.ok) throw new Error(r.status + " " + (await r.text()).slice(0, 120)); return await r.json(); }
@@ -438,7 +450,7 @@
   function loadRecent(g) {
     if (!recentP || Date.now() - recentAt > 20 * 60e3) {
       recentAt = Date.now();
-      recentP = getJSON(`${OM}?${latlonQS(g)}&hourly=precipitation&past_days=3&forecast_days=1&timeformat=unixtime&timezone=Asia%2FJerusalem`, 45000)
+      recentP = cachedJSON(`${OM}?${latlonQS(g)}&hourly=precipitation&past_days=3&forecast_days=1&timeformat=unixtime&timezone=Asia%2FJerusalem`, "recent", 30 * 60e3, 45000)
         .then(j => ({ t: j[0].hourly.time.map(x => x * 1000), v: j.map(l => l.hourly.precipitation) }))
         .catch(e => { recentP = null; console.warn(e); return null; });
     }
@@ -700,7 +712,7 @@
   function loadFc(g) {
     if (!fcP || Date.now() - fcAt > 60 * 60e3) {
       fcAt = Date.now();
-      fcP = getJSON(`${OM}?${latlonQS(g)}&hourly=precipitation&models=${MODELS.map(m => m[0]).join(",")}&forecast_days=7&timeformat=unixtime&timezone=Asia%2FJerusalem`, 60000)
+      fcP = cachedJSON(`${OM}?${latlonQS(g)}&hourly=precipitation&models=${MODELS.map(m => m[0]).join(",")}&forecast_days=7&timeformat=unixtime&timezone=Asia%2FJerusalem`, "fc", 2 * 3600e3, 60000)
         .then(j => {
           const t = j[0].hourly.time.map(x => x * 1000);
           const by = {};
