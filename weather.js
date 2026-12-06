@@ -918,11 +918,14 @@
   function render() {
     const scrollY = panel.querySelector(".tp-b")?.scrollTop || 0;
     const head = h("div", { class: "tp-h" },
-      h("div", { style: "flex:1;font-size:19px;font-weight:700" }, "מזג אוויר"),
+      h("div", { style: "flex:1;font-size:19px;font-weight:700" }, S.tab === "fc" ? "תחזית" : "מכ״ם"),
+      h("button", { class: "off-btn", type: "button", title: "הורדת מזג האוויר מהמפה", onclick: () => { close(); window.HF?.syncQuick?.(); } }, "כיבוי"),
       h("button", { class: "close", type: "button", "aria-label": "הסתרת החלון (השכבה נשארת)", style: "position:static", onclick: () => { minimize(); window.HF?.syncQuick?.(); } }));
     head.lastChild.innerHTML = '<svg viewBox="0 0 14 14" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="width:14px;height:14px"><path d="M2 2l10 10M12 2 2 12"/></svg>';
-    const tabs = h("div", { class: "seg tabs" }, ...[["radar", "מכ״ם"], ["hist", "גשם שירד"], ["fc", "תחזית מודלים"]].map(([v, t]) =>
-      h("button", { type: "button", "aria-pressed": String(S.tab === v), onclick: () => setTab(v) }, t)));
+    // v47: the "מכ״ם" chip = radar + past rain; the "תחזית" chip = model forecast + floods (floods live in flood.js)
+    const TABS = S.tab === "fc" ? [["fc", "תחזית מודלים"], ["flood", "שיטפונות"]] : [["radar", "מכ״ם"], ["hist", "גשם שירד"]];
+    const tabs = h("div", { class: "seg tabs" }, ...TABS.map(([v, t]) =>
+      h("button", { type: "button", "aria-pressed": String(S.tab === v), onclick: () => v === "flood" ? toFlood() : setTab(v) }, t)));
     const body = h("div", { class: "tp-b" });
     panel.replaceChildren(h("button", { class: "grab", type: "button", "aria-label": "הגדלה / הקטנה", onclick: () => { const i = ORDER.indexOf(panel.dataset.sheet || "half"); sheet(ORDER[(i + 1) % 3]); } }), head, tabs, body);
     if (S.tab === "radar") renderRadar(body); else if (S.tab === "hist") renderHist(body); else renderFc(body);
@@ -937,8 +940,14 @@
     else { radarStop(); render(); }
     store.set("hf_wx_tab", v);
   }
+  // only one forecast layer on the map at a time: the floods tab takes the model colours off, and back
+  function floodOff() { const f = document.getElementById("flood"); if (f?.checked) { f.checked = false; f.dispatchEvent(new Event("change")); } }
+  function toFlood() { close(); const f = document.getElementById("flood"); f.checked = true; f.dispatchEvent(new Event("change")); window.HF?.syncQuick?.(); }
   function open(tab) {
+    if (tab === "fc") floodOff();
+    if (S.open && tab && tab !== S.tab) { setTab(tab); if (S.min) restore(); return; }   // other chip: switch the window
     HF.closeCard(); HF.toggleLayers(false); window.HFPlanner?.close?.();
+    window.HFFlood?.minimize?.();   // one window at a time (the flood lines stay on the map)
     S.open = true; S.min = false; panel.classList.add("open"); btn.setAttribute("aria-expanded", "true");
     if (tab) S.tab = tab; else S.tab = store.get("hf_wx_tab") || "radar";
     sheet(matchMedia("(max-width: 640px)").matches ? "half" : "full");
@@ -947,7 +956,7 @@
   }
   // X = hide the window only; the radar / forecast stays on the map until its quick-bar chip is tapped
   function minimize() { if (!S.open) return; S.min = true; panel.classList.remove("open"); clearPoint(); }
-  function restore() { if (!S.open) return; S.min = false; panel.classList.add("open"); sheet(matchMedia("(max-width: 640px)").matches ? "half" : "full"); }
+  function restore() { if (!S.open) return; window.HFFlood?.minimize?.(); HF.closeCard(); S.min = false; panel.classList.add("open"); sheet(matchMedia("(max-width: 640px)").matches ? "half" : "full"); }
   function close() {
     S.open = false; S.min = false; S.tok = (S.tok || 0) + 1;
     panel.classList.remove("open"); btn.setAttribute("aria-expanded", "false");

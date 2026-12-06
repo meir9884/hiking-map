@@ -175,6 +175,8 @@ body.routing .basin-pop { display: none; }
 .fl-top { display: flex; align-items: center; gap: 8px; margin: 14px 18px 0; }
 .fl-top .fl-tabs { margin: 0; flex: 1; }
 .fl-top .close { flex: none; }
+/* "כיבוי" next to X in the weather / flood windows: X hides the window, this takes the layer off the map */
+.off-btn { flex: none; height: 34px; padding: 0 13px; border-radius: 999px; border: 1px solid #e5e7eb; background: #fff; font: inherit; font-size: 13.5px; font-weight: 600; color: #b42318; cursor: pointer; }
 /* window hidden with X, layer still on: a small pill brings the window back */
 .reopen { position: absolute; z-index: 4; left: 50%; transform: translateX(-50%); bottom: calc(40px + env(safe-area-inset-bottom)); display: flex; gap: 8px; }
 .reopen[hidden] { display: none; }
@@ -335,9 +337,8 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
 <div class="reopen" id="reopen" hidden></div>
 <div class="quick" id="quick" aria-label="קיצורים">
   <button class="glass" type="button" data-q="basins" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M4 6l6-2 6 3 4-1v12l-4 2-6-3-6 2z"/><path d="M10 4v13M16 7v13" opacity=".6"/></svg>אגני ניקוז</button>
-  <button class="glass" type="button" data-q="radar" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M7 15.5a4.5 4.5 0 1 1 1.1-8.86A5.5 5.5 0 0 1 18.5 9a3.5 3.5 0 0 1-.5 6.97"/><path d="M8 18.5l-1 2M12 18.5l-1 2M16 18.5l-1 2"/></svg>מכ״ם</button>
-  <button class="glass" type="button" data-q="fc" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 19h16"/><path d="M5 15l4-5 4 3 6-7"/></svg>תחזית</button>
-  <button class="glass" type="button" data-q="flood" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 9c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M3 14c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M3 19c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0"/></svg>שיטפונות</button>
+  <button class="glass" type="button" data-q="radar" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 12l5-5"/></svg>מכ״ם</button>
+  <button class="glass" type="button" data-q="fc" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M7 15.5a4.5 4.5 0 1 1 1.1-8.86A5.5 5.5 0 0 1 18.5 9a3.5 3.5 0 0 1-.5 6.97"/><path d="M8 18.5l-1 2M12 18.5l-1 2M16 18.5l-1 2"/></svg>תחזית</button>
 </div>
 
 <div class="basin-pop glass" id="basin-pop" role="dialog" aria-label="אגני ניקוז">
@@ -353,7 +354,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="rec"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="3.6" fill="#dc2626"/></svg>הקלטת מסלול</button>
   <button type="button" data-t="trip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17v2M17.5 17v2M4 13l1.6-4.6A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.4L20 13v4H4z"/></svg>נסיעה משותפת</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
-  <div class="ver">גרסה 46</div>
+  <div class="ver">גרסה 47</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -412,7 +413,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <div class="status" id="off-status"></div>
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
-  <div class="ver">גרסה 46</div>
+  <div class="ver">גרסה 47</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -937,10 +938,16 @@ function openCard({ kind, name, en, ar, meta, list, ll, nav }) {
   if (list) renderList();
   setTab(list ? "list" : "wx");
   $("flood-panel")?.classList.remove("open");   // one panel at a time; closing the card brings the flood list back
+  $("wxp")?.classList.remove("open");           // ...and the weather window (its layer stays on the map)
   $("card").classList.add("open"); setSheet("half");
   hideHint();
 }
-function closeCard() { clearSel(); current = null; $("card").classList.remove("open"); if (window.HFFlood?.on && !window.HFFlood.min) $("flood-panel")?.classList.add("open"); }
+function closeCard() {
+  clearSel(); current = null; $("card").classList.remove("open");
+  const wx = window.HFWeather, fl = window.HFFlood;
+  if (wx?.isOpen() && !wx.min) $("wxp")?.classList.add("open");
+  else if (fl?.on && !fl.min) $("flood-panel")?.classList.add("open");
+}
 
 // ---- mobile bottom sheet for the card ----
 const mobile = matchMedia("(max-width: 640px)");
@@ -1844,12 +1851,14 @@ map.on("click", () => toggleTools(false));
 function syncQuick() {
   const wx = window.HFWeather, q = k => document.querySelector(`#quick [data-q="${k}"]`);
   q("basins").setAttribute("aria-pressed", String(!!state.basins));
-  q("radar").setAttribute("aria-pressed", String(!!(wx?.isOpen() && wx.tab === "radar")));
-  q("fc").setAttribute("aria-pressed", String(!!(wx?.isOpen() && wx.tab === "fc")));
-  q("flood").setAttribute("aria-pressed", String($("flood").checked));
+  const wxR = !!wx?.isOpen() && wx.tab !== "fc", wxF = !!wx?.isOpen() && wx.tab === "fc", fl0 = $("flood").checked;
+  q("radar").setAttribute("aria-pressed", String(wxR));
+  q("fc").setAttribute("aria-pressed", String(wxF || fl0));
+  if (wxR) store.set("hf_r_tab", wx.tab);
+  if (wxF || fl0) store.set("hf_fc_tab", fl0 ? "flood" : "fc");
   // X hid a window but its layer is still on: offer to bring the window back
   const fl = window.HFFlood, items = [];
-  if (wx?.isOpen() && wx.min) items.push(["wx", wx.tab === "radar" ? "חלון המכ״ם" : wx.tab === "fc" ? "חלון התחזית" : "חלון מזג האוויר"]);
+  if (wx?.isOpen() && wx.min) items.push(["wx", wx.tab === "fc" ? "חלון התחזית" : "חלון המכ״ם"]);
   if (fl?.on && fl.min) items.push(["flood", "חלון השיטפונות"]);
   const box = $("reopen"), key = items.map(x => x.join(":")).join("|");
   if (box.dataset.k !== key) {
@@ -1862,8 +1871,7 @@ function syncQuick() {
 $("reopen").addEventListener("click", e => {
   const k = e.target.closest("button")?.dataset.k; if (!k) return;
   // one window at a time: bringing one back hides the other (its layer stays)
-  if (k === "wx") { window.HFFlood?.minimize(); window.HFWeather?.restore(); }
-  else { window.HFWeather?.minimize(); window.HFFlood?.restore(); }
+  if (k === "wx") window.HFWeather?.restore(); else window.HFFlood?.restore();
   syncQuick();
 });
 $("quick").addEventListener("click", e => {
@@ -1872,8 +1880,15 @@ $("quick").addEventListener("click", e => {
   const wx = window.HFWeather;
   if (k === "basins") return toggleBasinPop();
   toggleBasinPop(false);
-  if (k === "radar" || k === "fc") { if (wx?.isOpen() && wx.tab === k) wx.close(); else { wx?.close(); wx?.open(k); } }
-  else if (k === "flood") { $("flood").checked = !$("flood").checked; $("flood").dispatchEvent(new Event("change")); }
+  // v47: "מכ״ם" = radar + past rain, "תחזית" = model forecast + floods. Blue = on the map; tap blue = off
+  const fl = $("flood"), setFlood = on => { fl.checked = on; fl.dispatchEvent(new Event("change")); };
+  if (k === "radar") { if (wx?.isOpen() && wx.tab !== "fc") wx.close(); else wx?.open(store.get("hf_r_tab") === "hist" ? "hist" : "radar"); }
+  else if (k === "fc") {
+    if (wx?.isOpen() && wx.tab === "fc") wx.close();
+    else if (fl.checked) setFlood(false);
+    else if (store.get("hf_fc_tab") === "flood") { if (wx?.isOpen()) wx.minimize(); setFlood(true); }
+    else wx?.open("fc");
+  }
   syncQuick();
 });
 document.addEventListener("click", () => setTimeout(syncQuick, 0), true);
@@ -2289,7 +2304,7 @@ function tilesFor(b, z0, z1) {
 }
 // everything besides map tiles that the page needs with no network: data, scripts, fonts for labels, icons
 function offlineExtras() {
-  const urls = ["./", "index.html", "planner.js?v=19", "flood.js?v=5", "weather.js?v=10", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
+  const urls = ["./", "index.html", "planner.js?v=19", "flood.js?v=6", "weather.js?v=11", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
     ...["streams", "basins_main", "basins_main_labels", "basins_sub", "basins_sub_labels", "pois", "trails", "zones", "meet", "parking", "flood"].map(n => `data/${n}.js`)];
   for (const sc of document.querySelectorAll("script[src], link[rel=stylesheet][href]")) urls.push(sc.src || sc.href);
   const st = map.getStyle(), gl = st?.glyphs;
@@ -2374,8 +2389,8 @@ window.HF = { syncQuick, fitPad, map, store, getJSON, $, mobile, hebDate, snapMa
 }
 </script>
 <script src="planner.js?v=19"></script>
-<script src="flood.js?v=5"></script>
-<script src="weather.js?v=10"></script>
+<script src="flood.js?v=6"></script>
+<script src="weather.js?v=11"></script>
 <script>document.getElementById("wx-open")?.addEventListener("click", () => window.HFWeather?.open("radar"));</script>
 </body>
 </html>
