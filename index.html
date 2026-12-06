@@ -187,6 +187,13 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
         font-size: 13px; color: var(--muted); white-space: nowrap; display: none; }
 .hint.show { display: block; }
 .hint.err { white-space: normal; width: min(420px, 90%); border-radius: 12px; color: #9a3412; background: #fff4e5; }
+#govmap { position: fixed; inset: 0; z-index: 50; background: #fff; display: flex; flex-direction: column; }
+#govmap[hidden] { display: none; }
+#govmap .gm-bar { display: flex; align-items: center; gap: 12px; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; font-size: 14px; border-bottom: 1px solid #e5e7eb; }
+#govmap .gm-bar b { flex: 1; }
+#govmap .gm-bar a { color: #0b6bcb; text-decoration: none; }
+#govmap .gm-bar button { border: 0; background: #f1f5f9; border-radius: 999px; width: 36px; height: 36px; font-size: 16px; cursor: pointer; }
+#govmap iframe { flex: 1; border: 0; width: 100%; }
 #mapy-logo { position: absolute; z-index: 1; left: 10px; bottom: calc(40px + env(safe-area-inset-bottom)); line-height: 0; }
 #mapy-logo[hidden] { display: none; }
 #coords { position: absolute; z-index: 1; bottom: calc(8px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); padding: 3px 10px; border-radius: 999px;
@@ -215,6 +222,14 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
 </head>
 <body>
 <div id="map"></div>
+<div id="govmap" hidden>
+  <div class="gm-bar">
+    <b>GovMap · המרכז למיפוי ישראל</b>
+    <a id="govmap-ext" target="_blank" rel="noopener">פתיחה בחלון חדש</a>
+    <button id="govmap-close" type="button" aria-label="סגירה">✕</button>
+  </div>
+  <iframe id="govmap-frame" title="GovMap" allow="geolocation"></iframe>
+</div>
 <a id="mapy-logo" href="https://mapy.com/" target="_blank" rel="noopener" hidden><img src="https://api.mapy.com/img/api/logo.svg" alt="Mapy.com" height="30"></a>
 
 <div class="top">
@@ -245,6 +260,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
       <button data-v="otm" aria-pressed="false">טופו</button>
       <button data-v="mapy" aria-pressed="false">Mapy.com</button>
     </div>
+    <button id="govmap-open" class="ghost" type="button" style="margin-top:8px;width:100%">המפה הממשלתית (GovMap) במקום הזה</button>
   </section>
   <section>
     <h3>אגני ניקוז</h3>
@@ -1269,6 +1285,18 @@ map.on("error", e => {
   mapyErr = true;
   alertHint("Mapy.com לא החזירה את המפה. אם המפתח שגוי, לחצו שוב על Mapy.com כדי להחליף אותו.");
 });
+// GovMap (the government map site) through its official embedding: the same map, opened where we are now.
+// b=9 is their 1:25,000 topographic map; their zoom 0..10 is roughly our zoom 7..17.
+function govmapUrl() {
+  const c = map.getCenter(), z = Math.max(0, Math.min(10, Math.round(map.getZoom() - 6.8)));
+  return `https://www.govmap.gov.il/?c=${c.lng.toFixed(5)},${c.lat.toFixed(5)}&z=${z}&b=9`;
+}
+$("govmap-open").addEventListener("click", () => {
+  const u = govmapUrl();
+  $("govmap-frame").src = u; $("govmap-ext").href = u; $("govmap").hidden = false;
+  toggleLayers?.(false);
+});
+$("govmap-close").addEventListener("click", () => { $("govmap").hidden = true; $("govmap-frame").src = "about:blank"; });
 function setSeg(key, v) {
   if (key === "base" && v === "mapy") {
     // tapping it again while it is on: replace the key
