@@ -157,6 +157,25 @@
     radarImg.style.transform = `matrix(${(ne.x - nw.x) / 940},${(ne.y - nw.y) / 940},${(sw.x - nw.x) / 940},${(sw.y - nw.y) / 940},${nw.x},${nw.y})`;
   }
   map.on("move", placeRadar); map.on("resize", placeRadar);
+
+  // South of about 30.75° the IMS radar (one radar, at Beit Dagan) sees nothing: the beam passes over the clouds.
+  // There we show the EUMETSAT H-SAF satellite rain estimate (H60, every 15 minutes, about 30 minutes late), under the radar picture.
+  const SAT = { w: 34.2, e: 35.95, s: 29.4, n: 30.75 }, SAT_ID = "wx-sat";
+  const merc = (lon, lat) => [lon * 20037508.34 / 180, Math.log(Math.tan((90 + lat) * Math.PI / 360)) * 6378137];
+  const satT = t => { const lim = S.radar.mode === "live" ? Date.now() - 40 * 60e3 : Infinity; return Math.floor(Math.min(t, lim) / 900e3) * 900e3; };
+  function satShow(t) {
+    const [x0, y0] = merc(SAT.w, SAT.s), [x1, y1] = merc(SAT.e, SAT.n);
+    const url = "https://view.eumetsat.int/geoserver/wms?service=WMS&version=1.1.1&request=GetMap&layers=msg_fes:h60b&styles=&srs=EPSG:3857" +
+      `&bbox=${x0},${y0},${x1},${y1}&width=240&height=${Math.round(240 * (y1 - y0) / (x1 - x0))}&format=image/png&transparent=true&time=${new Date(satT(t)).toISOString()}`;
+    const coordinates = [[SAT.w, SAT.n], [SAT.e, SAT.n], [SAT.e, SAT.s], [SAT.w, SAT.s]];
+    const src = map.getSource(SAT_ID);
+    if (src) { if (src._hfUrl !== url) { src.updateImage({ url, coordinates }); src._hfUrl = url; } return; }
+    map.addSource(SAT_ID, { type: "image", url, coordinates }); map.getSource(SAT_ID)._hfUrl = url;
+    map.addLayer({ id: SAT_ID, type: "raster", source: SAT_ID, paint: { "raster-opacity": 1, "raster-fade-duration": 0 } }, firstSym());
+    map.addSource(SAT_ID + "-edge", { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [[SAT.w, SAT.n], [SAT.e, SAT.n]] } } });
+    map.addLayer({ id: SAT_ID + "-edge", type: "line", source: SAT_ID + "-edge", paint: { "line-color": "#0b4a8a", "line-opacity": 0.45, "line-width": 1.2, "line-dasharray": [3, 3] } }, firstSym());
+  }
+  function satHide() { for (const id of [SAT_ID + "-edge", SAT_ID]) { if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); } }
   const radarName = t => { const p = ilParts(t); return `${RADAR}${p.y}${pad(p.m)}${pad(p.d)}${pad(p.H)}${pad(p.M)}_0.png`; };
   const cache = new Map();   // url -> Promise<boolean> (image exists)
   const preload = url => {
@@ -192,7 +211,7 @@
     }
     R.frames = times.filter((t, n) => ok[n]);
     if (!R.frames.length) {
-      radarImg.style.display = "none";
+      radarImg.style.display = "none"; satHide();
       radarStatus(R.mode === "live" ? "אין כרגע תמונות מכ״ם (השירות המטאורולוגי לא זמין או שאין חיבור)." : "אין תמונות מכ״ם לזמן הזה. נסו שעה או תאריך אחר.");
       return;
     }
@@ -205,6 +224,7 @@
     R.i = i;
     radarImg.src = radarName(t);
     radarImg.style.display = "block"; placeRadar();
+    satShow(t);
     const pos = $("wx-rpos"); if (pos) { pos.max = String(R.frames.length - 1); pos.value = String(i); }
     const tm = $("wx-rtm"); if (tm) tm.replaceChildren(timeLbl(t), h("small", {}, R.mode === "live" ? (i === R.frames.length - 1 ? "עכשיו (" + agoLbl(t) + ")" : agoLbl(t)) : fullLbl(t).split(" · ")[0]));
   }
@@ -219,7 +239,7 @@
   }
   const radarStatus = msg => { const s = $("wx-rst"); if (s) s.replaceChildren(msg || ""); };
   function radarUI() { const pos = $("wx-rpos"); if (pos) { pos.max = String(Math.max(0, S.radar.frames.length - 1)); pos.disabled = S.radar.frames.length < 2; } }
-  function radarStop() { radarPlay(false); clearInterval(S.radar.refresh); S.radar.refresh = null; S.radar.token++; radarImg.style.display = "none"; }
+  function radarStop() { radarPlay(false); clearInterval(S.radar.refresh); S.radar.refresh = null; S.radar.token++; radarImg.style.display = "none"; satHide(); }
   function radarStart() {
     radarStop();
     radarLoad();
@@ -257,7 +277,10 @@
     body.append(legend(RADAR_SCALE.map(x => x[1]), RADAR_SCALE.map(x => x[0]), "עוצמת גשם (מ״מ לשעה)"));
     body.append(h("div", { class: "src" }, "מכ״ם הגשם של ",
       h("a", { href: "https://ims.gov.il/he/RadarSatellite", target: "_blank", rel: "noopener" }, "השירות המטאורולוגי ↗"),
-      ". תמונה כל 5 דקות, ארכיון של יותר משנה אחורה. המכ״ם רואה לפעמים ״גשם״ שאינו גשם (הפרעות קרקע, בעיקר ליד ההרים) ומפספס גשם רחוק."));
+      ". תמונה כל 5 דקות, ארכיון של יותר משנה אחורה. המכ״ם רואה לפעמים ״גשם״ שאינו גשם (הפרעות קרקע, בעיקר ליד ההרים) ומפספס גשם רחוק."),
+      h("div", { class: "src" }, "מדרום לקו המקווקו (הערבה, אילת ודרום הנגב) המכ״ם לא רואה, ושם מוצגת הערכת גשם מ",
+        h("a", { href: "https://view.eumetsat.int", target: "_blank", rel: "noopener" }, "לוויין EUMETSAT ↗"),
+        ": כל 15 דקות, באיחור של כחצי שעה, פחות מדויקת מהמכ״ם ובצבעים בהירים יותר."));
   }
 
   // ======================================================================================
