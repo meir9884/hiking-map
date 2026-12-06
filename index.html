@@ -527,8 +527,6 @@ map.on("style.load", () => {
     paint: { "line-color": TRAIL_COL, "line-width": tw(1.3, 3), "line-opacity": ["case", ["boolean", ["feature-state", "sel"], false], 1, 0.95] } }, firstRoad);
   map.addLayer({ id: "trails-int", type: "line", source: "trails", minzoom: 9, filter: ["==", ["get", "int"], 1],
     paint: { "line-color": "#f97316", "line-width": tw(1, 2.4), "line-dasharray": [2, 2] } }, firstRoad);
-  map.addLayer({ id: "trails-hl", type: "line", source: "trails", filter: ["==", ["get", "id"], -1], layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": ["get", "col"], "line-width": tw(4, 8), "line-opacity": 0.35 } }, firstSymbol);
   map.addLayer({ id: "trails-hit", type: "line", source: "trails", minzoom: 9, paint: { "line-color": "#000", "line-opacity": 0, "line-width": 12 } }, firstSymbol);
   map.addLayer({ id: "trails-label", type: "symbol", source: "trails", minzoom: 12.5,
     layout: { "symbol-placement": "line", "text-field": ["coalesce", ["get", "name"], ["get", "ref"]], "text-font": ["Noto Sans Regular"], "text-size": 11, "symbol-spacing": 450, "text-max-angle": 30 },
@@ -872,7 +870,7 @@ function selectPlace(kind, name, addr, c) {
   openCard({ kind, name, meta: addr || "", ll: { lng: c[0], lat: c[1] } });
 }
 let trailSel = -1;
-function highlightTrail(id) { trailSel = id ?? -1; if (map.getLayer("trails-hl")) map.setFilter("trails-hl", ["==", ["get", "id"], trailSel]); }
+function highlightTrail(id) { trailSel = id ?? -1; }   // no halo on the map: the card is enough
 function selectTrail(p, ll) {
   clearSel();
   highlightTrail(p.id);
@@ -1261,7 +1259,7 @@ function applyLayers() {
   for (const id of ["streams-line", "streams-hit", "streams-label"]) setVis(id, $("streams").checked);
   setVis("pois", $("pois").checked);
   setVis("meet", $("meet").checked); setVis("parking", vec && $("meet").checked); setVis("plots", $("meet").checked);
-  for (const id of ["trails-casing", "trails-line", "trails-int", "trails-hl", "trails-hit", "trails-label"]) setVis(id, hike && $("trails").checked);
+  for (const id of ["trails-casing", "trails-line", "trails-int", "trails-hit", "trails-label"]) setVis(id, hike && $("trails").checked);
   for (const id of ["row-trails", "row-paths", "row-contours"]) $(id)?.classList.toggle("off", !hike);
   for (const id of ["zones-fill", "zones-line", "zones-label"]) setVis(id, $("zones").checked);
   radarToggle($("radar").checked);
