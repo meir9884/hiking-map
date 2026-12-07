@@ -854,6 +854,7 @@
   const FELL = { p: null, at: 0, day: null, shown: false };
   async function histFell(tok) {
     const sec = $("wx-fell"); if (!sec || !window.HFFlood?.fell) return;
+    if (S.keep) { sec.replaceChildren(); return; }   // a basin / stream is chosen: the country-wide list is beside the point
     try {
       if (!FELL.p || Date.now() - FELL.at > 10 * 60e3) { FELL.at = Date.now(); FELL.p = window.HFFlood.fell().catch(e => { FELL.p = null; throw e; }); }
       const r = await FELL.p; if (tok !== S.tok || !$("wx-fell")) return;
@@ -1203,13 +1204,14 @@
     if (S.tab === "radar") radarStart();
   }
   // X = hide the window only; the radar / forecast stays on the map until its quick-bar chip is tapped
-  function unkeep(clear) { if (S.keep) { S.keep = null; if (clear) HF.clearSel(); } }
+  function unkeep(clear) { if (S.keep) { S.keep = null; $("wx-area")?.remove(); if (clear) HF.clearSel(); if (S.open && S.tab === "hist") histFell(S.tok); } }
   // from a stream / basin card: the radar, the rain that fell or the forecast, on that place (its outline stays on the map)
   function showAt(tab, ll, name, polys) {
     S.keep = { name, polys };
     HF.hideCard(); HF.toggleLayers(false);
     if (!S.open) open(tab); else { window.HFFlood?.minimize?.(); if (tab === "fc") floodOff(); if (S.tab !== tab) setTab(tab); }
     S.min = false; panel.classList.add("open");
+    fellOff(); $("wx-fell")?.replaceChildren();
     if (tab === "radar") sheet(restSheet()); else if (ll) pick(ll);
     areaSync(); syncFloat(); HF.syncQuick?.();
   }
@@ -1306,11 +1308,15 @@
     // a tap on the map while the panel is open: with the sheet raised it picks the point (rain history / model comparison there),
     // or folds the radar back to its bar. With the sheet resting low (radar bar, forecast strip) the tap is an ordinary map tap:
     // it shows what is there (stream, basin, place), and closing that card brings the bar back
-    mapClick(ll) {
+    // a long press with the rain / forecast window up: that exact point (a tap means the basin when basins are on the map)
+    longPress(ll) { if (!S.open || S.min || S.tab === "radar" || !panel.classList.contains("open")) return false; unkeep(true); pick(ll); return true; },
+    mapClick(ll, pt) {
       if (!S.open || S.min) return false;
       const low = phone.matches && panel.dataset.sheet === "peek";
       if (S.tab === "radar") { if (phone.matches && !low) { sheet("peek"); syncFloat(); return true; } return false; }
       if (low && S.tab === "fc") return false;
+      const b = pt && HF.basinAt?.(pt, ll);
+      if (b) { const tab = S.tab; b.then(r => { if (S.open && S.tab === tab) showAt(tab, ll, "אגן " + r.name, r.polys); }); return true; }
       unkeep(true); pick(ll); return true;
     },
   };

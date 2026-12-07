@@ -400,7 +400,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="trip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17v2M17.5 17v2M4 13l1.6-4.6A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.4L20 13v4H4z"/></svg>נסיעה משותפת</button>
   <button type="button" data-t="up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-3.5-4.2-6-7.3-6-10.5a6 6 0 0 1 12 0c0 3.200-2.500 6.300-6 10.500z" opacity=".55"/><path d="M12 13V5M9 8l3-3 3 3"/></svg>אגן מעל נקודה</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
-  <div class="ver">גרסה 62</div>
+  <div class="ver">גרסה 63</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -460,7 +460,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <div class="status" id="off-status"></div>
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
-  <div class="ver">גרסה 62</div>
+  <div class="ver">גרסה 63</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -1019,6 +1019,11 @@ $("c-watch").addEventListener("click", () => {   // the link opens Telegram; her
   try { localStorage.setItem("hf_watch", JSON.stringify(l.slice(-60))); } catch { }
   setTimeout(syncWatch, 400);
 });
+// the basin under a screen point, at the level that is on the map now (for the weather window: a tap means the whole basin)
+function basinAt(pt, ll) {
+  const l = state.basins && `b-${state.basins}-fill`, f = l && map.getLayer(l) && map.getLayoutProperty(l, "visibility") !== "none" && map.queryRenderedFeatures(pt, { layers: [l] })[0];
+  return f ? selectBasin(state.basins, f.properties.id, ll, true) : null;
+}
 function hideCard() { current = null; $("card").classList.remove("open"); }   // the card goes, its outline stays on the map
 for (const [id, tab] of [["c-rdr", "radar"], ["c-fell", "hist"], ["c-fcst", "fc"]])
   $(id).addEventListener("click", () => { if (current) window.HFWeather?.showAt(tab, current.ll, (/^נחל/.test(current.kind) || /^אגן ניקוז/.test(current.kind)) ? `${current.kind === "נחל" ? "" : "אגן "}${current.name}` : current.name, selGeom); });
@@ -1042,19 +1047,20 @@ const safeInset = (() => {
 // o: prop ("height" | "maxHeight"), stops() → {name: px} from the lowest to the highest, get() / set(name), scroller() → the scrolling element, dismiss()
 function sheetDrag(panel, o) {
   const P = o.prop || "height";
-  let y0 = 0, x0 = 0, h0 = 0, dy = 0, mine = false, decided = true, lastY = 0, lastT = 0, v = 0, from = "";
+  let y0 = 0, x0 = 0, h0 = 0, dy = 0, mine = false, decided = true, lastY = 0, lastT = 0, v = 0, from = "", head = false;
   panel.addEventListener("touchstart", e => {
     mine = false; decided = true;
     if (!mobile.matches || e.touches.length !== 1 || e.target.closest("input[type=range], input[type=text], textarea, [data-nosheet]")) return;
     const t = e.touches[0]; y0 = lastY = t.clientY; x0 = t.clientX; lastT = e.timeStamp; v = 0; dy = 0; decided = false;
     h0 = panel.getBoundingClientRect().height; from = o.get();
+    const sc = o.scroller?.(); head = !!sc && !sc.contains(e.target);   // the handle, the title, the tabs: they always move the sheet, wherever the list is scrolled to
   }, { passive: true });
   panel.addEventListener("touchmove", e => {
     if (decided && !mine) return;
     const t = e.touches[0]; dy = t.clientY - y0;
     const stops = o.stops(), names = Object.keys(stops), full = o.get() === names[names.length - 1];
     if (!decided) {
-      const dx = t.clientX - x0, st = o.scroller?.()?.scrollTop || 0;
+      const dx = t.clientX - x0, st = head ? 0 : o.scroller?.()?.scrollTop || 0;
       // full sheet: the content scrolls, and only a pull down from its top moves the sheet. Lower stops: up grows the sheet first
       const would = full ? (dy > 0 && st <= 0) : (dy < 0 || st <= 0);
       if (Math.abs(dy) < 4 && Math.abs(dx) < 4) { if (would && e.cancelable) e.preventDefault(); return; }
@@ -1384,7 +1390,7 @@ function renderList() {
 }
 $("c-more").addEventListener("click", () => { showAll = !showAll; renderList(); });
 
-async function selectBasin(lvl, id, ll) {
+async function selectBasin(lvl, id, ll, quiet) {
   const { kids, byId } = await getLevel(lvl);
   clearSel();
   const ids = [id], st = [id];
@@ -1394,6 +1400,7 @@ async function selectBasin(lvl, id, ll) {
   const feats = ids.map(i => byId.get(i)).filter(Boolean);
   focusBasin(feats); selGeom = feats.map(f => f.geometry);
   const p = byId.get(id).properties, tot = new Map();
+  if (quiet) return { name: p.name, polys: selGeom };
   for (const i of ids) for (const [n, km] of byId.get(i).properties.streams || []) tot.set(n, (tot.get(n) || 0) + km);
   const list = [...tot].sort((a, b) => b[1] - a[1]);
   const area = lvl === "main" ? p.area : p.up;
@@ -2226,7 +2233,7 @@ async function upPick(ll) {
 // ================= taps: POI › trail › stream › basin. Long-press (or right-click) = forecast & coordinates =================
 let lp = null, lpFired = false, pin = null, tapHints = 0;
 function dropPin(ll) { pin?.remove(); pin = new maplibregl.Marker({ color: "#0b6bcb", scale: 0.8 }).setLngLat(ll).addTo(map); }
-function pressPoint(ll) { lpFired = true; toggleLayers(false); selectPoint(ll); dropPin(ll); setTab("wx"); }
+function pressPoint(ll) { lpFired = true; if (window.HFWeather?.longPress?.(ll)) return; toggleLayers(false); selectPoint(ll); dropPin(ll); setTab("wx"); }
 function lpCancel() { if (lp) { clearTimeout(lp.t); lp = null; } }
 function lpStart(e) {
   lpCancel();
@@ -2246,7 +2253,7 @@ map.on("click", e => {
   if (window.HFPlanner?.mapPick?.(e.lngLat)) return;
   const stn = map.getLayer("wx-st") && !(window.HFWeather?.isOpen() && !window.HFWeather.min) && map.queryRenderedFeatures(e.point, { layers: ["wx-st"] })[0];
   if (stn) return selectStation(JSON.parse(stn.properties.s));
-  if (window.HFWeather?.mapClick?.(e.lngLat)) return;
+  if (window.HFWeather?.mapClick?.(e.lngLat, e.point)) return;
   if ($("layers").classList.contains("open")) { toggleLayers(false); return; }
   if (rt.on) { addWp(e.lngLat); return; }
   const q = (layers) => map.queryRenderedFeatures(e.point, { layers: layers.filter(l => map.getLayer(l) && map.getLayoutProperty(l, "visibility") !== "none") });
@@ -2636,7 +2643,7 @@ function tilesFor(b, z0, z1) {
 }
 // everything besides map tiles that the page needs with no network: data, scripts, fonts for labels, icons
 function offlineExtras() {
-  const urls = ["./", "index.html", "planner.js?v=19", "flood.js?v=11", "weather.js?v=20", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
+  const urls = ["./", "index.html", "planner.js?v=19", "flood.js?v=11", "weather.js?v=21", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
     ...["streams", "basins_main", "basins_main_labels", "basins_sub", "basins_sub_labels", "pois", "trails", "zones", "meet", "parking", "flood"].map(n => `data/${n}.js`)];
   for (const sc of document.querySelectorAll("script[src], link[rel=stylesheet][href]")) urls.push(sc.src || sc.href);
   const st = map.getStyle(), gl = st?.glyphs;
@@ -2715,14 +2722,14 @@ map.on("move", () => { if (!matchMedia("(hover: hover)").matches) showCoords(map
 map.on("load", () => { showCoords(map.getCenter()); document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"); });
 
 // small API for the trip planner (planner.js)
-window.HF = { wxEither, wxStatic, sheetDrag, safeInset, syncQuick, fitPad, map, store, getJSON, $, mobile, hebDate, snapMap, datePill, loadData, buildIndex, parseCoords, SYS_HE, fitTo, closeCard, hideCard, clearSel, toggleLayers, alertHint, wazeUrl, gmapsUrl, norm, emptyFC,
+window.HF = { wxEither, wxStatic, sheetDrag, safeInset, syncQuick, fitPad, map, store, getJSON, $, mobile, hebDate, snapMap, datePill, loadData, buildIndex, parseCoords, SYS_HE, fitTo, closeCard, hideCard, clearSel, basinAt, toggleLayers, alertHint, wazeUrl, gmapsUrl, norm, emptyFC,
   hint(msg, ms = 3000) { const h = $("hint"); h.classList.remove("err"); h.textContent = msg; h.classList.add("show"); if (ms) setTimeout(hideHint, ms); },
   hideHint };
 }
 </script>
 <script src="planner.js?v=19"></script>
 <script src="flood.js?v=11"></script>
-<script src="weather.js?v=20"></script>
+<script src="weather.js?v=21"></script>
 <script>document.getElementById("wx-open")?.addEventListener("click", () => window.HFWeather?.open("radar"));</script>
 </body>
 </html>
