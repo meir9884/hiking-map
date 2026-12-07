@@ -2,8 +2,7 @@ name: Forecast files
 # Fetches the rain forecast for the whole grid from Open-Meteo and publishes it as files on the branch "wx-data"
 # (one commit, replaced each time), so the site does not depend on the daily quota of each visitor's network.
 on:
-  schedule:
-    - cron: "12 * * * *"
+  # no schedule of its own: the runner (tick.yml, tools/tick.sh) does this work; this stays for a manual run
   workflow_dispatch:
 permissions:
   contents: write

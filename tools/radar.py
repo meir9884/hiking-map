@@ -4,10 +4,18 @@
 Each radar image is a colour per pixel (about 600 m). The colour is turned back into rain intensity (mm/hour) along the
 IMS colour bar, every image counts for 5 minutes, and the minutes are added up:
   h/YYYYMMDDHH.png   rain in that hour (Israel time), last 3 days            units 0.01 mm
+  hb/YYYYMMDDHH.png  the same hour before the rain gauges corrected it (kept so a later, fuller gauge reading can redo it)
   d/YYYY-MM-DD.png   rain in that day                                        units 0.1 mm
   m/YYYY-MM.png      rain in that month (sum of the days we have)            units 0.1 mm
   index.json         what exists, the crop box and its map corners
 Every file is a 16-bit grayscale PNG of the crop box (Israel and around it). Pure Python, no packages.
+
+Calibration (index "calv"). The colours alone give about a third of the rain that gauges measure, and less far from
+the radar (measured against 16 IMS stations, 2-6 Dec 2026). So:
+  1. every sum is multiplied by PRIOR, a factor that grows with the distance from the radar (Bet Dagan);
+  2. an hour is then corrected by the IMS rain gauges (tools/gauges.py, g/*.json): the ratio gauge / radar over the last
+     6 hours at each station, spread between the stations, and what is still missing at a station (where the radar saw
+     nothing) is added around it.
 
   python3 tools/radar.py OUT update          # new hours, finished days, months
   python3 tools/radar.py OUT backfill N      # N more past days straight from the IMS archive (newest missing first)
@@ -35,6 +43,108 @@ def lon_of(x): return W + x / SIZE * (E - W)
 def lat_of(y): return (2 * math.atan(math.exp(my(N) - y / SIZE * (my(N) - my(S)))) - math.pi / 2) * 180 / math.pi
 CORNERS = [[round(lon_of(X0), 5), round(lat_of(Y0), 5)], [round(lon_of(X1), 5), round(lat_of(Y0), 5)],
            [round(lon_of(X1), 5), round(lat_of(Y1), 5)], [round(lon_of(X0), 5), round(lat_of(Y1), 5)]]
+
+
+# ---------------- calibration ----------------
+RADAR = (32.007, 34.815)          # Bet Dagan
+CALV = 1
+def km(la1, lo1, la2, lo2): return math.hypot((la1 - la2) * 111.2, (lo1 - lo2) * 111.2 * math.cos(math.radians((la1 + la2) / 2)))
+def prior_at(lat, lon): return 3.0 * (1 + max(0.0, km(lat, lon, *RADAR) - 70) / 80)
+_prior = None
+def prior():
+    global _prior
+    if _prior is None:
+        lats = [lat_of(Y0 + r + 0.5) for r in range(CH)]; lons = [lon_of(X0 + c + 0.5) for c in range(CW)]
+        _prior = [min(7.0, prior_at(la, lo)) for la in lats for lo in lons]
+    return _prior
+def cell(lat, lon):
+    """pixel of a place inside the crop box, or None"""
+    x = int((lon - W) / (E - W) * SIZE) - X0; y = int((my(N) - my(lat)) / (my(N) - my(S)) * SIZE) - Y0
+    return (x, y) if 1 <= x < CW - 1 and 1 <= y < CH - 1 else None
+def around(v, x, y):
+    return sum(v[(y + dy) * CW + x + dx] for dy in (-1, 0, 1) for dx in (-1, 0, 1)) / 9
+
+STEP = 6                          # the correction is worked out on every 6th pixel and stretched
+def spread(points, fn):
+    """a field over the crop box from values at stations: fn(list of (km, value)) at coarse nodes, then bilinear"""
+    gw, gh = CW // STEP + 2, CH // STEP + 2
+    nodes = []
+    for j in range(gh):
+        la = lat_of(Y0 + min(CH, j * STEP))
+        for i in range(gw):
+            lo = lon_of(X0 + min(CW, i * STEP))
+            nodes.append(fn([(km(la, lo, p[0], p[1]), p[2]) for p in points]))
+    out = [0.0] * (CW * CH)
+    for r in range(CH):
+        j = r // STEP; fy = (r % STEP) / STEP; a = j * gw; b = a + gw
+        for c in range(CW):
+            i = c // STEP; fx = (c % STEP) / STEP
+            out[r * CW + c] = (nodes[a + i] * (1 - fx) + nodes[a + i + 1] * fx) * (1 - fy) + (nodes[b + i] * (1 - fx) + nodes[b + i + 1] * fx) * fy
+    return out
+
+def ratio_fn(ds):
+    """gauge / radar between stations: nearer stations count more, and far from every station it goes back to 1"""
+    sw = 0.35; s = 0.35 * 0.0        # the pull to "no correction", in log
+    for d, v in ds:
+        w = 1 / (1 + (d / 12) ** 2) ** 1.5
+        sw += w; s += w * v
+    return math.exp(s / sw)
+def add_fn(ds):
+    """what is still missing at the stations, fading within about 20 km"""
+    sw = 0.0; s = 0.0; top = 0.0
+    for d, v in ds:
+        if d > 30: continue
+        w = math.exp(-(d / 9) ** 2 / 2)
+        sw += w; s += w * v; top = max(top, w)
+    return s / sw * top if sw > 0 else 0.0
+
+def correct(base, obs, window=None):
+    """base: radar rain (already times PRIOR). obs: [(lat, lon, gauge mm of this period, gauge mm of the window,
+    radar mm of the window)]. Returns the corrected field and how many stations were used."""
+    if not obs: return base, 0
+    rat = []
+    for la, lo, g, gw, rw in obs:
+        if max(gw, rw) < 0.5: continue                      # dry on both: says nothing about the ratio
+        rat.append((la, lo, math.log(max(0.25, min(4.0, (gw + 0.3) / (rw + 0.3))))))
+    out = base
+    if rat:
+        f = spread(rat, ratio_fn); out = [b * f[i] if b else 0.0 for i, b in enumerate(base)]
+    res = []
+    for la, lo, g, gw, rw in obs:
+        c = cell(la, lo)
+        if c: res.append((la, lo, g - around(out, *c)))
+    if any(abs(r[2]) >= 0.2 for r in res):
+        a = spread(res, add_fn); out = [max(0.0, o + a[i]) for i, o in enumerate(out)]
+    return out, len(obs)
+
+_gcache = {}
+def gauge_day(out, day):
+    if day not in _gcache:
+        p = os.path.join(out, "g", day + ".json")
+        try: _gcache[day] = json.load(open(p)) if os.path.exists(p) else {}
+        except Exception: _gcache[day] = {}
+    return _gcache[day]
+_places = None
+def places():
+    """station id -> (lat, lon), from the stations file that tools/gauges.py writes next to the gauges"""
+    return _places or {}
+def load_places(out):
+    global _places
+    try: _places = {s["id"]: (s["ll"][1], s["ll"][0]) for s in json.load(open(os.path.join(out, "stations.json")))["s"]}
+    except Exception: _places = {}
+def gauge_hour(out, t):
+    """{id: mm} of the stations that have all six readings of the hour that starts at t (Israel standard time)"""
+    res = {}
+    for sid in places():
+        mm = 0.0; ok = True
+        for k in range(1, 7):
+            x = t + dt.timedelta(minutes=10 * k)
+            day = (x - dt.timedelta(minutes=1)).strftime("%Y-%m-%d"); m = x.hour * 60 + x.minute
+            v = (gauge_day(out, day).get(sid) or [None] * 144)[143 if m == 0 else m // 10 - 1]
+            if v is None: ok = False; break
+            mm += v
+        if ok: res[sid] = mm
+    return res
 
 
 # ---------------- colour -> mm/hour, along the colour bar ----------------
@@ -178,7 +288,7 @@ def stamps_of_hour(day, hour):  # Israel wall-clock, as IMS names its files
 def load_index(out):
     p = os.path.join(out, "index.json")
     j = json.load(open(p)) if os.path.exists(p) else {}
-    j.update({"w": CW, "h": CH, "corners": CORNERS, "units": {"h": 0.01, "d": 0.1, "m": 0.1}, "src": "IMS radar (ims.gov.il), summed every 5 minutes"})
+    j.update({"w": CW, "h": CH, "corners": CORNERS, "units": {"h": 0.01, "d": 0.1, "m": 0.1}, "calv": CALV, "src": "IMS radar (ims.gov.il), summed every 5 minutes, corrected by the IMS rain gauges"})
     return j
 
 def save_index(out, j):
@@ -194,7 +304,9 @@ def now_il():
     def last_sun(m): d = dt.date(y, m, 31 if m in (3, 10) else 30); return d - dt.timedelta(days=(d.weekday() + 1) % 7)
     start = dt.datetime.combine(last_sun(3) - dt.timedelta(days=2), dt.time(0), dt.timezone.utc)
     end = dt.datetime.combine(last_sun(10), dt.time(0), dt.timezone.utc) - dt.timedelta(hours=1)
-    return (u + dt.timedelta(hours=3 if start <= u < end else 2)).replace(tzinfo=None)
+    now_il.std = not (start <= u < end)
+    return (u + dt.timedelta(hours=2 if now_il.std else 3)).replace(tzinfo=None)
+now_il.std = True
 
 
 def build_month(out, month, j):
@@ -225,17 +337,46 @@ def update(out):
         acc, n = accumulate(st)
         if acc is None: print("hour", name, "too few images", n); continue
         # an unfinished hour is scaled to the minutes that passed, not to the whole hour
-        write_png(p, despeckle(acc), 0.01)
+        P = prior(); base = [x * P[i] if x else 0.0 for i, x in enumerate(despeckle(acc))]
+        write_png(os.path.join(out, "hb", name + ".png"), base, 0.01)
+        write_png(p, base, 0.01)
         j["partial"] = [x for x in j.get("partial", []) if x != name] + ([] if complete else [name])
+        j.setdefault("gauged", {}).pop(name, None)
         print("hour", name, n, "images", "" if complete else "(so far)")
         touched_days.add(t.strftime("%Y-%m-%d"))
+    # the rain gauges correct each finished hour; an hour is redone when more stations have reported it
+    load_places(out); G = j.setdefault("gauged", {}); t_std = now if now_il.std else now - dt.timedelta(hours=1)
+    for k in range(KEEP_HOURS, 0, -1):
+        t = cur - dt.timedelta(hours=k); name = t.strftime("%Y%m%d%H")
+        pb = os.path.join(out, "hb", name + ".png")
+        if not os.path.exists(pb) or name in j.get("partial", []): continue
+        ts = t if now_il.std else t - dt.timedelta(hours=1)                   # the gauges are kept in standard time
+        gh = gauge_hour(out, ts)
+        if len(gh) < 10 or len(gh) <= G.get(name, 0): continue
+        base = read_png16(pb, 0.01)
+        gw = {s: 0.0 for s in gh}; rw = {s: 0.0 for s in gh}; cells = {s: cell(*places()[s]) for s in gh}
+        for b in range(6):                                                  # the window: this hour and the five before it
+            tb = t - dt.timedelta(hours=b); pbb = os.path.join(out, "hb", tb.strftime("%Y%m%d%H") + ".png")
+            ghb = gh if b == 0 else gauge_hour(out, ts - dt.timedelta(hours=b))
+            if not os.path.exists(pbb): continue
+            vb = base if b == 0 else read_png16(pbb, 0.01)
+            for s in gh:
+                if s in ghb and cells[s]: gw[s] += ghb[s]; rw[s] += around(vb, *cells[s])
+        obs = [(places()[s][0], places()[s][1], gh[s], gw[s], rw[s]) for s in gh if cells[s]]
+        fixed, n = correct(base, obs)
+        write_png(os.path.join(out, "h", name + ".png"), fixed, 0.01)
+        G[name] = len(gh); touched_days.add(t.strftime("%Y-%m-%d"))
+        print("hour", name, "corrected by", n, "gauges")
     # drop old hours
-    for f in os.listdir(os.path.join(out, "h")):
-        if f.endswith(".png") and f[:-4] < (cur - dt.timedelta(hours=KEEP_HOURS)).strftime("%Y%m%d%H"): os.remove(os.path.join(out, "h", f))
+    old = (cur - dt.timedelta(hours=KEEP_HOURS)).strftime("%Y%m%d%H")
+    for sub in ("h", "hb"):
+        for f in os.listdir(os.path.join(out, sub)):
+            if f.endswith(".png") and f[:-4] < old: os.remove(os.path.join(out, sub, f))
+    j["gauged"] = {k: v for k, v in j.get("gauged", {}).items() if k >= old}
     # finished days from their 24 hours
     today = now.strftime("%Y-%m-%d")
     for day in sorted({f[:4] + "-" + f[4:6] + "-" + f[6:8] for f in os.listdir(os.path.join(out, "h"))}):
-        if day >= today or os.path.exists(os.path.join(out, "d", day + ".png")): continue
+        if day >= today or (os.path.exists(os.path.join(out, "d", day + ".png")) and day not in touched_days): continue
         hs = [os.path.join(out, "h", day.replace("-", "") + f"{H:02d}.png") for H in range(24)]
         if not all(os.path.exists(x) for x in hs): continue
         tot = [0.0] * (CW * CH)
@@ -243,6 +384,7 @@ def update(out):
             for i, v in enumerate(read_png16(x, 0.01)):
                 if v: tot[i] += v
         write_png(os.path.join(out, "d", day + ".png"), tot, 0.1)
+        j.setdefault("dayg", {})[day] = sum(1 for H in range(24) if day.replace("-", "") + f"{H:02d}" in j.get("gauged", {}))
         print("day", day, "from hours"); touched_days.add(day)
     save_index(out, j)
     for m in sorted({d[:7] for d in touched_days if os.path.exists(os.path.join(out, "d", d + ".png"))}):
@@ -267,7 +409,8 @@ def backfill(out, n, budget=1e9):
         acc, cnt = accumulate(st)
         if acc is None:
             print("day", day, "only", cnt, "images: skipped"); missing.append(day); continue
-        write_png(os.path.join(out, "d", day + ".png"), despeckle(acc), 0.1)
+        P = prior()
+        write_png(os.path.join(out, "d", day + ".png"), [x * P[i] if x else 0.0 for i, x in enumerate(despeckle(acc))], 0.1)
         months.add(day[:7])
         print("day", day, cnt, "images", f"{time.time() - t0:.0f}s")
     j["missing"] = missing
@@ -276,8 +419,35 @@ def backfill(out, n, budget=1e9):
     save_index(out, j)
 
 
+def fell(out):
+    """fell.json: the corrected rain of the last days at the points of the flood grid (data/wxgrid.json), each the
+    average of its 0.1 degree box. The site turns it into "which streams probably flowed" with the flood rules."""
+    g = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "wxgrid.json")))
+    pts = [(g["lat0"] + (k // g["nx"]) * g["step"], g["lon0"] + (k % g["nx"]) * g["step"]) for k in g["idx"]]
+    half = g["step"] / 2; boxes = []
+    for la, lo in pts:
+        x0 = max(0, px_x(lo - half) - X0); x1 = min(CW, px_x(lo + half) - X0); y0 = max(0, px_y(la + half) - Y0); y1 = min(CH, px_y(la - half) - Y0)
+        boxes.append([r * CW + c for r in range(y0, y1, 2) for c in range(x0, x1, 2)])
+    def at(v): return [round(sum(v[i] for i in b) / len(b), 1) if b else None for b in boxes]
+    now = now_il(); days, rain, part = [], [], []
+    for k in range(4, -1, -1):
+        day = (now - dt.timedelta(days=k)).strftime("%Y-%m-%d"); pd = os.path.join(out, "d", day + ".png")
+        hs = [os.path.join(out, "h", day.replace("-", "") + f"{H:02d}.png") for H in range(24)]; hs = [x for x in hs if os.path.exists(x)]
+        if os.path.exists(pd): v = read_png16(pd, 0.1); n = 24
+        elif hs:
+            v = [0.0] * (CW * CH); n = len(hs)
+            for x in hs:
+                for i, q in enumerate(read_png16(x, 0.01)):
+                    if q: v[i] += q
+        else: continue
+        days.append(day); rain.append(at(v)); part.append(n)
+    with open(os.path.join(out, "fell.json"), "w") as f: json.dump({"at": int(time.time() * 1000), "days": days, "hours": part, "rain": rain}, f, separators=(",", ":"))
+    print("fell:", days)
+
+
 if __name__ == "__main__":
     out, cmd = sys.argv[1], sys.argv[2]
-    os.makedirs(os.path.join(out, "h"), exist_ok=True); os.makedirs(os.path.join(out, "d"), exist_ok=True)
-    if cmd == "update": update(out)
+    for sub in ("h", "hb", "d"): os.makedirs(os.path.join(out, sub), exist_ok=True)
+    if cmd == "update": update(out); fell(out)
+    elif cmd == "fell": fell(out)
     elif cmd == "backfill": backfill(out, int(sys.argv[3]), float(sys.argv[4]) if len(sys.argv) > 4 else 1e9)

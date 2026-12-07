@@ -4,8 +4,7 @@ name: Stream watch
 # See tools/watch.mjs. The lists are kept encrypted in data/watch_state.enc.
 # Secrets: TG_TOKEN (from @BotFather) and TG_CHAT (the owner's chat number; the bot says it to whoever writes first).
 on:
-  schedule:
-    - cron: "7,37 * * * *"
+  # no schedule of its own: the runner (tick.yml, tools/tick.sh) does this work; this stays for a manual run
   workflow_dispatch:
 permissions:
   contents: write

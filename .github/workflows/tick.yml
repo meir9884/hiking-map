@@ -1,0 +1,32 @@
+name: Runner
+# GitHub starts the scheduled jobs of this repository only a few times a day, whatever their cron says.
+# So one job stays up for a little over five hours, does the timed work itself (tools/tick.sh: the Telegram bot every
+# minute; rain gauges, radar and "rain that fell" every 10 minutes; forecast files every hour) and, when it ends,
+# starts the next one. The schedule below is only the safety net that restarts the chain if it ever breaks.
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: tick
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@v4
+      - name: Work until the time is up
+        env:
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CHAT: ${{ secrets.TG_CHAT }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/tick.sh
+      - name: Start the next runner
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run tick.yml -R "$GITHUB_REPOSITORY" --ref main

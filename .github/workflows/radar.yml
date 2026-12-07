@@ -3,8 +3,7 @@ name: Radar rain
 # The maps live on the branch "radar-data" as one commit that is replaced each time (no growing history);
 # the site reads them from raw.githubusercontent.com.
 on:
-  schedule:
-    - cron: "*/20 * * * *"
+  # no schedule of its own: the runner (tick.yml, tools/tick.sh) does this work; this stays for a manual run
   workflow_dispatch:
     inputs:
       backfill:
