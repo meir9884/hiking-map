@@ -59,6 +59,12 @@
   .wxp .stat b { display: block; font-size: 21px; font-variant-numeric: tabular-nums; }
   .wxp .stat small { font-size: 11px; color: var(--muted); }
   .wxp .cities { list-style: none; margin: 0; padding: 0; }
+  .wxp .fell { list-style: none; margin: 4px 0 0; padding: 0; }
+  .wxp .fell button { width: 100%; border: 0; background: none; display: grid; grid-template-columns: 10px minmax(0,1fr) auto; gap: 8px; align-items: center; padding: 6px; border-radius: 8px; font: inherit; color: inherit; text-align: right; cursor: pointer; }
+  .wxp .fell button:hover { background: var(--water-soft); }
+  .wxp .fell i { width: 10px; height: 10px; border-radius: 50%; }
+  .wxp .fell .v { font-size: 12px; color: var(--muted); }
+  .wxp .lnk { border: 0; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--water, #0b6bcb); padding: 6px; cursor: pointer; }
   .wxp .cities button { width: 100%; border: 0; background: none; display: grid; grid-template-columns: 6.5em minmax(0,1fr) 3.4em; gap: 8px; align-items: center; padding: 5px 6px; border-radius: 8px; font-size: 13px; text-align: right; }
   .wxp .cities button:hover { background: var(--water-soft); }
   .wxp .cities .bar { height: 7px; border-radius: 4px; background: #2a78d6; min-width: 2px; }
@@ -729,15 +735,54 @@
         h("div", { style: "cursor:pointer", onclick: () => mxP && pick({ lat: mxP[0], lng: mxP[1] }, true) }, h("small", {}, "הכי גשום"), h("b", {}, mm(mx), h("small", {}, " מ״מ")), h("small", {}, mxP ? "ליד " + nearCity(mxP[0], mxP[1]) : ""))),
       rainLegend(H.scale),
       S.pt ? h("div", { id: "wx-pt" }) : h("div", { class: "an", id: "wx-pt" }, "לחצו על נקודה במפה כדי לראות כמה גשם ירד בה, יום אחרי יום."),
+      h("div", { id: "wx-stn" }),
+      h("div", { id: "wx-fell" }),
       h("h4", {}, "ביישובים"),
       h("ul", { class: "cities" }, ...cities.map(([n, la, lo, v]) => h("li", {}, h("button", { type: "button", onclick: () => pick({ lat: la, lng: lo }, true) },
         h("span", {}, n), h("span", { class: "bar", style: `width:${Math.max(1, v / cmax * 100)}%;background:${colorOf(v, H.scale) || "#d1d5db"}` }), h("span", { class: "v" }, mm(v)))))),
       H.src === "radar"
         ? h("div", { class: "src" }, "מחובר מתמונות ", h("a", { href: "https://ims.gov.il/he/RadarSatellite", target: "_blank", rel: "noopener" }, "מכ״ם השירות המטאורולוגי"),
-            ": כל 5 דקות, בערך 600 מטר לנקודה, בצבעים של השירות. המכ״ם מעריך עוצמה ולא מודד גשם בקרקע: רחוק מהמכ״ם ומאחורי הרים הוא מפספס, וליד המכ״ם ובגשם חזק הוא יכול להגזים. נקודות בודדות של רעש מסוננות.")
+            ": כל 5 דקות, בערך 600 מטר לנקודה. המכ״ם לבדו מראה בערך שליש מהגשם שיורד, ולכן הסכומים מתוקנים: לפי המרחק מהמכ״ם, ומ-7.12.2026 גם לפי מדי הגשם של השירות המטאורולוגי (כ-80 תחנות, כל 10 דקות). ליד תחנה המספר קרוב למדידה; בין התחנות זו עדיין הערכה.")
         : h("div", { class: "src" }, "הערכה מניתוח מודלים של מזג האוויר (", h("a", { href: "https://open-meteo.com", target: "_blank", rel: "noopener" }, "Open-Meteo"),
             ", כל 10 ק״מ), לא מדידה. בגשם מקומי הטעות יכולה להיות גדולה."));
     if (S.pt) histPoint();
+    stSync(); histStations(tok); histFell(tok);
+  }
+  // what the gauges measured in this period: the numbers on the map, and the wettest stations here
+  async function histStations(tok) {
+    const H = S.hist;
+    try {
+      const { j, out } = await stRain(H); const sec = $("wx-stn"); if (tok !== S.tok || !sec) return;
+      const rows = j.s.filter(s => out.has(s.id)).map(s => [s, out.get(s.id)]).sort((a, b) => b[1] - a[1]);
+      if (!rows.length) { sec.replaceChildren(h("div", { class: "an" }, "מדי הגשם נאספים מ-7.12.2026, כל 10 דקות. לתקופה הזו אין עדיין מדידה מלאה באף תחנה.")); return; }
+      const top = Math.max(1, rows[0][1]);
+      sec.replaceChildren(h("h4", {}, `נמדד בתחנות (${rows.length})`),
+        h("ul", { class: "cities" }, ...rows.slice(0, 8).map(([s, v]) => h("li", {}, h("button", { type: "button", onclick: () => pick({ lat: s.ll[1], lng: s.ll[0] }, true) },
+          h("span", {}, s.n), h("span", { class: "bar", style: `width:${Math.max(1, v / top * 100)}%;background:${colorOf(v, H.scale) || "#d1d5db"}` }), h("span", { class: "v" }, mm(v)))))),
+        h("div", { class: "src" }, "מדי גשם של השירות המטאורולוגי. המספרים על המפה הם המדידות עצמן."));
+    } catch (e) { console.warn(e); }
+  }
+  // which streams probably flowed, a day at a time (the flood rules on the rain that fell)
+  const FELL = { p: null, at: 0, day: null, shown: false };
+  async function histFell(tok) {
+    const sec = $("wx-fell"); if (!sec || !window.HFFlood?.fell) return;
+    try {
+      if (!FELL.p || Date.now() - FELL.at > 10 * 60e3) { FELL.at = Date.now(); FELL.p = window.HFFlood.fell().catch(e => { FELL.p = null; throw e; }); }
+      const r = await FELL.p; if (tok !== S.tok || !$("wx-fell")) return;
+      const today = ilDate(Date.now()), days = r.days.slice().reverse();
+      if (!days.some(x => x.d === FELL.day)) FELL.day = (days.find(x => x.streams.length) || days[0])?.d;
+      const cur = days.find(x => x.d === FELL.day); if (!cur) return;
+      const LV = window.HFFlood.LV, name = d => d === today ? "היום" : d === addDays(today, -1) ? "אתמול" : dayLbl(d);
+      sec.replaceChildren(h("h4", {}, "נחלים שכנראה זרמו"),
+        h("div", { class: "chips" }, ...days.map(x => h("button", { class: "chip", type: "button", "aria-pressed": String(x.d === FELL.day), onclick: () => { FELL.day = x.d; const c = days.find(y => y.d === x.d); if (FELL.shown) window.HFFlood.showList(c.xs); histFell(S.tok); } }, `${name(x.d)}${x.streams.length ? " · " + x.streams.length : ""}`))),
+        cur.streams.length
+          ? h("ul", { class: "fell" }, ...cur.streams.slice(0, FELL.all ? 400 : 12).map(s => h("li", {}, h("button", { type: "button", onclick: () => { FELL.shown = true; window.HFFlood.showList(cur.xs); const c = s.xs.flatMap(x => x.r.line), b = c.reduce((b, p) => [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])], [99, 99, 0, 0]); map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: HF.fitPad ? HF.fitPad() : 60, maxZoom: 12.5, duration: 600 }); histFell(S.tok); } },
+              h("i", { style: `background:${LV[s.lvl - 1].c}` }), h("span", {}, s.name), h("span", { class: "v" }, LV[s.lvl - 1].t)))))
+          : h("div", { class: "an" }, `לפי כמות הגשם, לא סביר שזרמו נחלים ${cur.d === today ? "היום עד עכשיו" : "ביום הזה"}.`),
+        cur.streams.length > 12 && !FELL.all ? h("button", { class: "lnk", type: "button", onclick: () => { FELL.all = true; histFell(S.tok); } }, `עוד ${cur.streams.length - 12} נחלים`) : null,
+        cur.streams.length ? h("button", { class: "lnk", type: "button", onclick: () => { FELL.shown = !FELL.shown; if (FELL.shown) window.HFFlood.showList(cur.xs); else window.HFFlood.hideList(); histFell(S.tok); } }, FELL.shown ? "הסרה מהמפה" : "הצגת כולם על המפה") : null,
+        h("div", { class: "src" }, `חישוב, לא תצפית: כמות הגשם שירדה באגן של כל נחל (מכ״ם מתוקן לפי מדי גשם) מול מה שהקרקע סופגת${cur.d === today ? `, לפי ${cur.hours} השעות שעברו היום` : ""}. בגשם מקומי מאוד או אחרי כמה ימי גשם רצופים החישוב יכול לטעות.`));
+    } catch (e) { console.warn(e); }
   }
   const insideOutline = (g, x, y) => { let c = false; const P = g.outline; for (let k = 0; k < P.length - 1; k++) { const [x1, y1] = P[k], [x2, y2] = P[k + 1]; if ((y1 > y) !== (y2 > y) && x < (x2 - x1) * (y - y1) / (y2 - y1) + x1) c = !c; } return c; };
   const nearCity = (la, lo) => CITIES.reduce((b, c) => { const d = Math.hypot((c[2] - lo) * 0.85, c[1] - la); return d < b[1] ? [c[0], d] : b; }, ["", 9])[0];
@@ -1047,6 +1092,7 @@
     if (phone.matches) { if (v === "radar" || v === "fc") panel.dataset.sheet = "peek"; else if (panel.dataset.sheet === "peek") panel.dataset.sheet = "half"; }
     if (v === "radar") { hideField(); render(); radarStart(); }
     else { radarStop(); render(); }
+    if (v !== "hist") { fellOff(); stSync(); }
     store.set("hf_wx_tab", v);
   }
   // only one forecast layer on the map at a time: the floods tab takes the model colours off, and back
@@ -1070,7 +1116,9 @@
     S.open = false; S.min = false; S.hid = false; S.tok = (S.tok || 0) + 1;
     panel.classList.remove("open"); btn.setAttribute("aria-expanded", "false");
     radarStop(); fcPlay(false); hideField(); clearPoint(); syncFloat();
+    fellOff(); stSync();
   }
+  function fellOff() { if (FELL.shown) { FELL.shown = false; window.HFFlood?.hideList?.(); } }
   function clearPoint() { S.pt = null; S.marker?.remove(); S.marker = null; }
   function pick(ll, fly) {
     S.pt = { lat: ll.lat, lng: ll.lng };
@@ -1100,7 +1148,53 @@
     for (let n = 0; n < ms[0].length; n++) { let a = 0, c = 0; for (const m of ms) { const x = m[n][k]; if (x != null) { a += x; c++; } } if (c && a / c >= 0.3) wet++; }
     return wet / ms[0].length > 0.03;
   }
+  // ---------- IMS stations: what is measured on the ground (tools/gauges.py, branch radar-data) ----------
+  let stP = null, stAt = 0, stDays = null, stTimer = null;
+  const stLoad = () => { if (!stP || Date.now() - stAt > 5 * 60e3) { stAt = Date.now(); stP = getJSON(RD + "stations.json?t=" + Math.floor(Date.now() / 300e3)).catch(e => { stP = null; throw e; }); } return stP; };
+  // rain of every station for a period of "גשם שירד": mm, only when its readings cover (almost) the whole period
+  async function stRain(H) {
+    const j = await stLoad(), out = new Map();
+    if (Date.now() / 1000 - j.at > 2 * 3600) return { j, out };
+    const k = { "1h": "1", "3h": "3", "24h": "24" }[H.period];
+    if (k) { for (const s of j.s) { const r = s.r?.[k]; if (r && r[1] >= 0.9) out.set(s.id, r[0]); } return { j, out }; }
+    const today = ilDate(Date.now()), [from, to] = H.period === "3d" ? [addDays(today, -2), today] : periodRange(H);
+    stDays ??= getJSON(RD + "g/days.json?t=" + Math.floor(Date.now() / 600e3)).catch(() => { stDays = null; return {}; });
+    const D = await stDays; let need = 0; const sum = new Map(), cnt = new Map();
+    for (let d = from; d <= to; d = addDays(d, 1)) {
+      need += d === today ? Math.max(1, Math.floor((Date.now() - ilTime(d)) / 600e3) - 4) : 144;
+      for (const [id, [v, n]] of Object.entries(D[d] || {})) { sum.set(id, (sum.get(id) || 0) + v); cnt.set(id, (cnt.get(id) || 0) + n); }
+    }
+    for (const [id, n] of cnt) if (n >= need * 0.9) out.set(id, sum.get(id));
+    return { j, out };
+  }
+  function stDraw(j, lbl) {
+    const feats = j.s.map(s => { const l = lbl(s); return l && { type: "Feature", geometry: { type: "Point", coordinates: s.ll }, properties: { lbl: l[0], c: l[1], k: l[2], s: JSON.stringify(s) } }; }).filter(Boolean);
+    const fc = { type: "FeatureCollection", features: feats };
+    if (map.getSource("wx-st")) return map.getSource("wx-st").setData(fc);
+    map.addSource("wx-st", { type: "geojson", data: fc });
+    map.addLayer({ id: "wx-st", type: "symbol", source: "wx-st",
+      layout: { "text-field": ["get", "lbl"], "text-font": ["Noto Sans Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 7, 11, 11, 13.5], "text-padding": 4, "symbol-sort-key": ["get", "k"] },
+      paint: { "text-color": ["get", "c"], "text-halo-color": "rgba(255,255,255,.95)", "text-halo-width": 2.4 } });
+  }
+  const stGone = () => { if (map.getLayer("wx-st")) map.removeLayer("wx-st"); if (map.getSource("wx-st")) map.removeSource("wx-st"); };
+  // the stations on the map: the measured rain of the period while "גשם שירד" is up, otherwise (the layer switch) what they read now
+  async function stSync() {
+    const hist = S.open && S.tab === "hist", sw = document.getElementById("stations")?.checked;
+    clearInterval(stTimer); stTimer = null;
+    if (!hist && !sw) return stGone();
+    try {
+      if (hist) { const { j, out } = await stRain(S.hist); if (!(S.open && S.tab === "hist")) return; stDraw(j, s => out.get(s.id) >= 0.1 ? [mm(out.get(s.id)), "#0b3d91", -out.get(s.id)] : null); }
+      else {
+        const j = await stLoad(), old = Date.now() / 1000 - j.at > 2 * 3600;
+        stDraw(j, s => s.t == null || old ? null : (r => [`${Math.round(s.t)}°${r >= 0.1 ? " · " + mm(r) : ""}`, r >= 0.1 ? "#0b5cad" : "#1f2937", -r])(s.r?.["1"]?.[0] || 0));
+        stTimer = setInterval(stSync, 10 * 60e3);
+      }
+    } catch (e) { console.warn(e); stGone(); }
+  }
+  document.getElementById("stations")?.addEventListener("change", stSync);
+  if (document.getElementById("stations")?.checked) map.once("idle", stSync);
   window.HFWeather = {
+    stations: stSync,
     rainNow, open, close, minimize, restore,
     isOpen: () => S.open,
     get min() { return !!S.min; },

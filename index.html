@@ -399,7 +399,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="rec"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="3.6" fill="#dc2626"/></svg>הקלטת מסלול</button>
   <button type="button" data-t="trip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17v2M17.5 17v2M4 13l1.6-4.6A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.4L20 13v4H4z"/></svg>נסיעה משותפת</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
-  <div class="ver">גרסה 58</div>
+  <div class="ver">גרסה 59</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -441,6 +441,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <label class="row">נחלים<input type="checkbox" class="sw" id="streams" checked></label>
     <label class="row fl-row" style="display:none">סיכון לשיטפונות (3 ימים)<input type="checkbox" class="sw" id="flood"></label>
     <label class="row">נקודות עניין<input type="checkbox" class="sw" id="pois" checked></label>
+    <label class="row">תחנות מזג אוויר (טמפרטורה וגשם עכשיו)<input type="checkbox" class="sw" id="stations"></label>
     <label class="row">רשת ישראל (ק״מ)<input type="checkbox" class="sw" id="grid" checked></label>
     <label class="row" id="row-contours">קווי גובה<input type="checkbox" class="sw" id="contours" checked></label>
     <label class="row" id="row-hillshade">הצללת תבליט<input type="checkbox" class="sw" id="hillshade" checked></label>
@@ -458,7 +459,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <div class="status" id="off-status"></div>
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
-  <div class="ver">גרסה 58</div>
+  <div class="ver">גרסה 59</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -1401,6 +1402,18 @@ function selectPoi(p, ll) {
   if (p.ele) bits.push(`${fmt(p.ele)} מ׳`);
   openCard({ kind: c.he, name: p.name || c.he, en: p.en, ar: p.ar, meta: p.ele ? `גובה ${fmt(p.ele)} מ׳` : "", ll, nav: true });
 }
+// a weather station of the IMS (the "wx-st" layer of weather.js): what it reads now
+function selectStation(s) {
+  const dir = d => ["צפון", "צפון-מזרח", "מזרח", "דרום-מזרח", "דרום", "דרום-מערב", "מערב", "צפון-מערב"][Math.round(d / 45) % 8], parts = [];
+  if (s.t != null) parts.push(`${s.t.toFixed(1)}°`);
+  if (s.rh != null) parts.push(`לחות ${Math.round(s.rh)}%`);
+  if (s.ws != null) parts.push(`רוח ${Math.round(s.ws * 3.6)} קמ״ש${s.wd != null ? " מ" + dir(s.wd) : ""}${s.gust ? `, משבים ${Math.round(s.gust * 3.6)}` : ""}`);
+  for (const [k, t] of [["1", "בשעה האחרונה"], ["24", "ב-24 שעות"], ["72", "ב-3 ימים"]]) { const r = s.r?.[k]; if (r && r[1] >= 0.9) parts.push(`גשם ${t}: ${r[0]} מ״מ`); }
+  if (s.alt != null) parts.push(`גובה ${s.alt} מ׳`);
+  parts.push(`נמדד ב-${new Date(s.at * 1000).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jerusalem" })}`);
+  clearSel();
+  openCard({ kind: "תחנת מזג אוויר · השירות המטאורולוגי", name: s.n, meta: parts.join(" · "), ll: { lng: s.ll[0], lat: s.ll[1] }, nav: true });
+}
 function selectPlace(kind, name, addr, c) {
   clearSel();
   openCard({ kind, name, meta: addr || "", ll: { lng: c[0], lat: c[1] }, nav: true });
@@ -2007,7 +2020,7 @@ function applyLayers() {
   saveLayers();
 }
 // remember the chosen layers between visits (radar always starts off)
-const SWITCHES = ["streams", "pois", "grid", "contours", "hillshade", "trails", "zones", "paths", "meet"];
+const SWITCHES = ["streams", "pois", "grid", "contours", "hillshade", "trails", "zones", "paths", "meet", "stations"];
 function saveLayers() { store.set("hf_layers", { base: state.base, basins: state.basins, sw: Object.fromEntries(SWITCHES.map(id => [id, $(id).checked])) }); }
 {
   const saved = store.get("hf_layers");
@@ -2147,6 +2160,8 @@ map.on("contextmenu", e => { e.originalEvent.preventDefault(); lpCancel(); if (!
 map.on("click", e => {
   if (lpFired) { lpFired = false; return; }
   if (window.HFPlanner?.mapPick?.(e.lngLat)) return;
+  const stn = map.getLayer("wx-st") && !(window.HFWeather?.isOpen() && !window.HFWeather.min) && map.queryRenderedFeatures(e.point, { layers: ["wx-st"] })[0];
+  if (stn) return selectStation(JSON.parse(stn.properties.s));
   if (window.HFWeather?.mapClick?.(e.lngLat)) return;
   if ($("layers").classList.contains("open")) { toggleLayers(false); return; }
   if (rt.on) { addWp(e.lngLat); return; }
@@ -2537,7 +2552,7 @@ function tilesFor(b, z0, z1) {
 }
 // everything besides map tiles that the page needs with no network: data, scripts, fonts for labels, icons
 function offlineExtras() {
-  const urls = ["./", "index.html", "planner.js?v=19", "flood.js?v=10", "weather.js?v=17", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
+  const urls = ["./", "index.html", "planner.js?v=19", "flood.js?v=11", "weather.js?v=18", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
     ...["streams", "basins_main", "basins_main_labels", "basins_sub", "basins_sub_labels", "pois", "trails", "zones", "meet", "parking", "flood"].map(n => `data/${n}.js`)];
   for (const sc of document.querySelectorAll("script[src], link[rel=stylesheet][href]")) urls.push(sc.src || sc.href);
   const st = map.getStyle(), gl = st?.glyphs;
@@ -2622,8 +2637,8 @@ window.HF = { wxEither, wxStatic, sheetDrag, safeInset, syncQuick, fitPad, map, 
 }
 </script>
 <script src="planner.js?v=19"></script>
-<script src="flood.js?v=10"></script>
-<script src="weather.js?v=17"></script>
+<script src="flood.js?v=11"></script>
+<script src="weather.js?v=18"></script>
 <script>document.getElementById("wx-open")?.addEventListener("click", () => window.HFWeather?.open("radar"));</script>
 </body>
 </html>

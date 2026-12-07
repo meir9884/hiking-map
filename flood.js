@@ -479,5 +479,13 @@
     const r = await compute({ t: s.at, time: s.time, rain: s.rain }, true), lvl = Math.max(0, ...r.reaches.map(x => x.lvl));
     window.HF.store.set("hf_flood_peek", { at: s.at, lvl }); return lvl;
   }
-  window.HFFlood = { peek, setOn, minimize, get on() { return F.on; }, get min() { return F.min; }, restore() { if (F.on) { window.HFWeather?.minimize?.(); closeCard(); F.min = false; ensurePanel().classList.add("open"); } }, reachAt: i => res?.reaches[i] };
+  // which streams probably flowed: the same rules on the rain that fell, a day at a time
+  // (fell.json from tools/radar.py: the radar sums corrected by the rain gauges, at the points of the flood grid)
+  async function fell() {
+    const [D, g] = await Promise.all([loadData("flood"), loadGrid()]); data = D;
+    const j = await fetch("https://raw.githubusercontent.com/meir9884/hiking-map/radar-data/fell.json?t=" + Math.floor(Date.now() / 600e3)).then(r => r.json());
+    const keep = D.reaches.map((r, i) => i).filter(i => !SKIP(D.reaches[i]));
+    return { at: j.at, days: j.days.map((d, k) => { const xs = dayLevels(j.rain[k].map(x => x || 0), keep); return { d, hours: j.hours[k], xs, streams: byStream(xs) }; }) };
+  }
+  window.HFFlood = { fell, LV, showList(xs) { draw(xs); }, hideList() { if (!F.on) hide(); }, peek, setOn, minimize, get on() { return F.on; }, get min() { return F.min; }, restore() { if (F.on) { window.HFWeather?.minimize?.(); closeCard(); F.min = false; ensurePanel().classList.add("open"); } }, reachAt: i => res?.reaches[i] };
 })();
