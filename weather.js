@@ -130,6 +130,7 @@
     /* the rain-rate key: a hairline strip on the right edge, above the map buttons */
     #wx-lgf.on { display: flex; align-items: stretch; gap: 3px; position: absolute; z-index: 4; right: 15px; bottom: calc(232px + env(safe-area-inset-bottom)); padding: 5px 4px; border-radius: 9px; font-size: 8.5px; line-height: 1; color: var(--muted);
                  background: rgba(255,255,255,.62); font-variant-numeric: tabular-nums; direction: ltr; pointer-events: none; }
+    #card.open ~ #wx-lgf.on { display: none; }   /* a place card is up: the legend would sit on top of it */
     #wx-lgf .st { display: flex; flex-direction: column-reverse; width: 4px; height: 96px; border-radius: 3px; overflow: hidden; }
     #wx-lgf .st span { flex: 1; }
     #wx-lgf .nm { display: flex; flex-direction: column-reverse; justify-content: space-between; text-align: right; }
@@ -1199,16 +1200,15 @@
     isOpen: () => S.open,
     get min() { return !!S.min; },
     get tab() { return S.tab; },
-    // a tap on the map while the panel is open picks the point (rain history / model comparison there)
-    // radar on a phone, like a weather app: a tap on the map hides the floating bar, the next tap brings it back; from the open sheet it folds back to the bar
+    // a tap on the map while the panel is open: with the sheet raised it picks the point (rain history / model comparison there),
+    // or folds the radar back to its bar. With the sheet resting low (radar bar, forecast strip) the tap is an ordinary map tap:
+    // it shows what is there (stream, basin, place), and closing that card brings the bar back
     mapClick(ll) {
       if (!S.open || S.min) return false;
-      if (S.tab !== "radar") { pick(ll); return true; }
-      if (!phone.matches) return true;
-      if (S.hid) { S.hid = false; panel.classList.add("open"); }
-      else if (panel.dataset.sheet === "peek") { S.hid = true; panel.classList.remove("open"); }
-      else { sheet("peek"); return true; }
-      syncFloat(); return true;
+      const low = phone.matches && panel.dataset.sheet === "peek";
+      if (S.tab === "radar") { if (phone.matches && !low) { sheet("peek"); syncFloat(); return true; } return false; }
+      if (low && S.tab === "fc") return false;
+      pick(ll); return true;
     },
   };
 })();
