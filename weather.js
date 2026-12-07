@@ -104,7 +104,8 @@
   @media (max-width: 640px) {
     .wxp { transition: height .32s cubic-bezier(.2,.8,.2,1), left .32s, right .32s, bottom .32s, border-radius .32s; }
     .wxp[data-sheet="peek"] { height: calc(178px + env(safe-area-inset-bottom)); }
-    .wxp.rdr[data-sheet="peek"] { left: 12px; right: 58px; bottom: calc(14px + env(safe-area-inset-bottom)); height: 84px; border-radius: 20px; padding-bottom: 0;
+    body:has(#wxp.rdr.open[data-sheet="peek"]) .maplibregl-ctrl-bottom-right { bottom: calc(96px + env(safe-area-inset-bottom)); }   /* the bar is centred, full width: the map buttons step up above it */
+    .wxp.rdr[data-sheet="peek"] { left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); height: 84px; border-radius: 20px; padding-bottom: 0;
                                    background: rgba(255,255,255,.74); box-shadow: 0 4px 18px rgba(17,24,39,.13); }
     .wxp.rdr[data-sheet="peek"] > .tp-h, .wxp.rdr[data-sheet="peek"] > .tabs, .wxp.rdr[data-sheet="peek"] > .tp-b { display: none; }
     .wxp.rdr[data-sheet="peek"] > .wx-fl { display: block; }
@@ -129,7 +130,7 @@
     .wx-fl input[type=range]::-moz-range-thumb { width: 5px; height: 15px; border-radius: 4px; background: var(--water); border: 1.5px solid #fff; box-shadow: 0 1px 3px rgba(17,24,39,.28); }
     .wx-fl .ends { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: -3px; }
     /* the rain-rate key: a hairline strip on the right edge, above the map buttons */
-    #wx-lgf.on { display: flex; align-items: stretch; gap: 3px; position: absolute; z-index: 4; right: 15px; bottom: calc(232px + env(safe-area-inset-bottom)); padding: 5px 4px; border-radius: 9px; font-size: 8.5px; line-height: 1; color: var(--muted);
+    #wx-lgf.on { display: flex; align-items: stretch; gap: 3px; position: absolute; z-index: 4; right: 15px; bottom: calc(248px + env(safe-area-inset-bottom)); padding: 5px 4px; border-radius: 9px; font-size: 8.5px; line-height: 1; color: var(--muted);
                  background: rgba(255,255,255,.62); font-variant-numeric: tabular-nums; direction: ltr; pointer-events: none; }
     #card.open ~ #wx-lgf.on { display: none; }   /* a place card is up: the legend would sit on top of it */
     #wx-lgf .st { display: flex; flex-direction: column-reverse; width: 4px; height: 96px; border-radius: 3px; overflow: hidden; }
