@@ -400,7 +400,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="trip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17v2M17.5 17v2M4 13l1.6-4.6A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.4L20 13v4H4z"/></svg>נסיעה משותפת</button>
   <button type="button" data-t="up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-3.5-4.2-6-7.3-6-10.5a6 6 0 0 1 12 0c0 3.200-2.500 6.300-6 10.500z" opacity=".55"/><path d="M12 13V5M9 8l3-3 3 3"/></svg>אגן מעל נקודה</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
-  <div class="ver">גרסה 61</div>
+  <div class="ver">גרסה 62</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -460,7 +460,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <div class="status" id="off-status"></div>
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
-  <div class="ver">גרסה 61</div>
+  <div class="ver">גרסה 62</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -476,6 +476,9 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
       <a class="chip" id="c-gmaps" target="_blank" rel="noopener">Google Maps</a>
       <button class="chip" id="c-copy">העתקת נ״צ</button>
       <button class="chip" id="c-share"><svg class="ti" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12.5V3m0 0L6.6 6.4M10 3l3.4 3.4M6 9H5a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 5 17h10a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 15 9h-1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>שיתוף</span></button>
+      <button class="chip" id="c-rdr" hidden>מכ״ם</button>
+      <button class="chip" id="c-fell" hidden>גשם שירד</button>
+      <button class="chip" id="c-fcst" hidden>תחזית גשם</button>
       <a class="chip" id="c-watch" target="_blank" rel="noopener" hidden><svg class="ti" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.2a4.6 4.6 0 0 0-4.6 4.6c0 3.6-1.4 4.9-1.4 4.9h12s-1.400-1.300-1.400-4.900A4.600 4.600 0 0 0 10 3.200ZM8.400 15.600a1.700 1.700 0 0 0 3.200 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>מעקב</span></a>
       <button class="chip go" id="c-trip">נסיעה משותפת לכאן</button>
     </div>
@@ -952,7 +955,9 @@ function focusBasin(feats) {
   // refit whenever any part of the catchment is outside the visible part (not just outside the screen: the sheet covers half of it)
   if (!inView(bb)) map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: fitPad(), duration: 700 });
 }
+let selGeom = null;
 function clearSel() {
+  selGeom = null;
   for (const id of selected.ids) map.setFeatureState({ source: "b-" + selected.lvl, id }, { up: false, sel: false });
   selected = { lvl: null, ids: [] };
   focusBasin(null);
@@ -972,6 +977,8 @@ function openCard({ kind, name, en, ar, meta, list, ll, nav }) {
   for (const id of ["c-waze", "c-gmaps", "c-copy", "c-trip"]) $(id).hidden = !nav;
   if (ll) { $("c-waze").href = wazeUrl(ll); $("c-gmaps").href = gmapsUrl(ll); }
   $("c-kind").textContent = kind;
+  window.HFWeather?.unkeep?.();
+  for (const id of ["c-rdr", "c-fell", "c-fcst"]) $(id).hidden = !(ll && /נחל|אגן/.test(kind));
   syncWatch();
   $("c-name").textContent = name;
   const alt = $("c-alt"); alt.replaceChildren();
@@ -1012,6 +1019,9 @@ $("c-watch").addEventListener("click", () => {   // the link opens Telegram; her
   try { localStorage.setItem("hf_watch", JSON.stringify(l.slice(-60))); } catch { }
   setTimeout(syncWatch, 400);
 });
+function hideCard() { current = null; $("card").classList.remove("open"); }   // the card goes, its outline stays on the map
+for (const [id, tab] of [["c-rdr", "radar"], ["c-fell", "hist"], ["c-fcst", "fc"]])
+  $(id).addEventListener("click", () => { if (current) window.HFWeather?.showAt(tab, current.ll, (/^נחל/.test(current.kind) || /^אגן ניקוז/.test(current.kind)) ? `${current.kind === "נחל" ? "" : "אגן "}${current.name}` : current.name, selGeom); });
 function closeCard() {
   clearSel(); current = null; $("card").classList.remove("open");
   const wx = window.HFWeather, fl = window.HFFlood;
@@ -1381,7 +1391,8 @@ async function selectBasin(lvl, id, ll) {
   while (st.length) for (const c of kids.get(st.pop()) || []) { ids.push(c); st.push(c); }
   for (const i of ids) map.setFeatureState({ source: "b-" + lvl, id: i }, { up: true, sel: i === id });
   selected = { lvl, ids };
-  focusBasin(ids.map(i => byId.get(i)).filter(Boolean));
+  const feats = ids.map(i => byId.get(i)).filter(Boolean);
+  focusBasin(feats); selGeom = feats.map(f => f.geometry);
   const p = byId.get(id).properties, tot = new Map();
   for (const i of ids) for (const [n, km] of byId.get(i).properties.streams || []) tot.set(n, (tot.get(n) || 0) + km);
   const list = [...tot].sort((a, b) => b[1] - a[1]);
@@ -2625,7 +2636,7 @@ function tilesFor(b, z0, z1) {
 }
 // everything besides map tiles that the page needs with no network: data, scripts, fonts for labels, icons
 function offlineExtras() {
-  const urls = ["./", "index.html", "planner.js?v=19", "flood.js?v=11", "weather.js?v=19", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
+  const urls = ["./", "index.html", "planner.js?v=19", "flood.js?v=11", "weather.js?v=20", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
     ...["streams", "basins_main", "basins_main_labels", "basins_sub", "basins_sub_labels", "pois", "trails", "zones", "meet", "parking", "flood"].map(n => `data/${n}.js`)];
   for (const sc of document.querySelectorAll("script[src], link[rel=stylesheet][href]")) urls.push(sc.src || sc.href);
   const st = map.getStyle(), gl = st?.glyphs;
@@ -2704,14 +2715,14 @@ map.on("move", () => { if (!matchMedia("(hover: hover)").matches) showCoords(map
 map.on("load", () => { showCoords(map.getCenter()); document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"); });
 
 // small API for the trip planner (planner.js)
-window.HF = { wxEither, wxStatic, sheetDrag, safeInset, syncQuick, fitPad, map, store, getJSON, $, mobile, hebDate, snapMap, datePill, loadData, buildIndex, parseCoords, SYS_HE, fitTo, closeCard, toggleLayers, alertHint, wazeUrl, gmapsUrl, norm, emptyFC,
+window.HF = { wxEither, wxStatic, sheetDrag, safeInset, syncQuick, fitPad, map, store, getJSON, $, mobile, hebDate, snapMap, datePill, loadData, buildIndex, parseCoords, SYS_HE, fitTo, closeCard, hideCard, clearSel, toggleLayers, alertHint, wazeUrl, gmapsUrl, norm, emptyFC,
   hint(msg, ms = 3000) { const h = $("hint"); h.classList.remove("err"); h.textContent = msg; h.classList.add("show"); if (ms) setTimeout(hideHint, ms); },
   hideHint };
 }
 </script>
 <script src="planner.js?v=19"></script>
 <script src="flood.js?v=11"></script>
-<script src="weather.js?v=19"></script>
+<script src="weather.js?v=20"></script>
 <script>document.getElementById("wx-open")?.addEventListener("click", () => window.HFWeather?.open("radar"));</script>
 </body>
 </html>

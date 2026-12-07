@@ -100,6 +100,7 @@
   #wx-radar { position: absolute; left: 0; top: 0; width: 940px; height: 940px; transform-origin: 0 0; pointer-events: none; opacity: .72; display: none; }
   /* v52: on phones the radar starts as a small floating bar (play, time line, range); pull it up for the settings */
   .wx-fl, #wx-lgf { display: none; }
+  .wx-sh { flex: none; width: 34px; height: 34px; border: 0; border-radius: 50%; background: rgba(120,120,128,.14); color: inherit; display: grid; place-items: center; cursor: pointer; padding: 0; }
   @media (max-width: 640px) {
     .wxp { transition: height .32s cubic-bezier(.2,.8,.2,1), left .32s, right .32s, bottom .32s, border-radius .32s; }
     .wxp[data-sheet="peek"] { height: calc(178px + env(safe-area-inset-bottom)); }
@@ -344,12 +345,81 @@
     else { R.mode = "live"; R.preset = ""; }
     render(); radarStart();
   }
+  // ---------- share picture: the map as it is now (with the rain layer) and what the window says about it ----------
+  function shareBtn() { const b = h("button", { class: "wx-sh", type: "button", "aria-label": "שיתוף כתמונה", title: "שיתוף כתמונה", onclick: e => { e.stopPropagation(); share(b); } }); b.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true" style="width:17px;height:17px"><path d="M10 12.5V3m0 0L6.6 6.4M10 3l3.4 3.4M6 9H5a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 5 17h10a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 15 9h-1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'; return b; }
+  async function share(btn) {
+    if (btn.disabled) return; btn.disabled = true; btn.style.opacity = ".4";
+    try {
+      await document.fonts?.ready;
+      const shot = await HF.snapMap();
+      const W = 1080, MH = 1000, PAD = 64, R = W - PAD, FONT = '"Heebo", system-ui, sans-serif';
+      const c = document.createElement("canvas"); c.width = W; c.height = MH + 1500;
+      const ctx = c.getContext("2d"), setF = (z, w) => ctx.font = `${w} ${z}px ${FONT}`;
+      ctx.fillStyle = "#fbfaf6"; ctx.fillRect(0, 0, W, c.height);
+      if (shot) {
+        const mc = map.getCanvas(), k0 = shot.width / mc.clientWidth, sc = shot.getContext("2d");
+        if (S.tab === "radar" && radarImg.style.display !== "none" && radarImg.src) {   // the radar picture lies over the map as an <img>
+          const m = (radarImg.style.transform.match(/-?[\d.]+(?:e-?\d+)?/g) || []).map(Number);
+          const im = await new Promise(r => { const i = new Image(); i.crossOrigin = "anonymous"; i.onload = () => r(i); i.onerror = () => r(null); i.src = radarImg.src; });
+          if (im && m.length === 6) { sc.save(); sc.setTransform(m[0] * k0, m[1] * k0, m[2] * k0, m[3] * k0, m[4] * k0, m[5] * k0); sc.globalAlpha = 0.72; sc.drawImage(im, 0, 0, 940, 940); sc.restore(); }
+        }
+        const a = W / MH, pr = panel.getBoundingClientRect(), mr = mc.getBoundingClientRect(), shown = panel.classList.contains("open");
+        let vx1 = mc.clientWidth, vy1 = mc.clientHeight;
+        if (shown) { if (phone.matches) vy1 = Math.max(vy1 * 0.35, pr.top - mr.top); else vx1 = Math.max(vx1 * 0.4, pr.left - mr.left); }
+        let sw = Math.min(Math.max(vx1, vy1 * a) * k0, shot.width, shot.height * a); const sh = sw / a;
+        const sx = Math.min(Math.max(0, vx1 / 2 * k0 - sw / 2), shot.width - sw), sy = Math.min(Math.max(0, vy1 / 2 * k0 - sh / 2), shot.height - sh);
+        ctx.drawImage(shot, sx, sy, sw, sh, 0, 0, W, MH);
+        const gr = ctx.createLinearGradient(0, MH - 60, 0, MH); gr.addColorStop(0, "rgba(251,250,246,0)"); gr.addColorStop(1, "#fbfaf6"); ctx.fillStyle = gr; ctx.fillRect(0, MH - 60, W, 60);
+      }
+      const kick = S.tab === "radar" ? "מכ״ם גשם" : S.tab === "hist" ? "גשם שירד" : "תחזית גשם";
+      const chips = [...(panel.querySelector(".tp-b .chips")?.querySelectorAll("[aria-pressed=true]") || [])].map(x => x.textContent.trim()).filter(Boolean);
+      const head = S.tab === "radar" ? ($("wx-ftm")?.textContent || "") : S.tab === "fc" ? [$("wx-bttl")?.textContent.replace("תחזית גשם · ", ""), $("wx-btm")?.textContent].filter(Boolean).join(" · ") : chips.join(" · ");
+      const ptBox = S.pt && $("wx-pt"), ptLines = ptBox ? ($("wx-area") ? $("wx-area").lastChild.textContent + "\n" : "") .concat(ptBox.innerText).split("\n").map(x => x.replace(/\s+/g, " ").trim()).filter(x => x && !/^[✕×]$|^\d{1,2}:\d{2}$|^[\d.]+( מ״מ)?$/.test(x)).slice(0, 8) : [];
+      const fit = t => { while (ctx.measureText(t).width > W - 2 * PAD && t.length > 10) t = t.slice(0, -2); return t; };
+      ctx.direction = "rtl"; ctx.textAlign = "right";
+      let y = MH + 50;
+      setF(30, 700); ctx.fillStyle = "#0b6bcb"; ctx.fillText(kick, R, y);
+      HF.datePill(ctx, HF.hebDate(), PAD, y, FONT);
+      if (S.keep?.name) { y += 72; setF(54, 800); ctx.fillStyle = "#1d1d1f"; ctx.fillText(fit(S.keep.name), R, y); }
+      if (head) { y += S.keep?.name ? 50 : 66; setF(S.keep?.name ? 32 : 46, S.keep?.name ? 500 : 800); ctx.fillStyle = S.keep?.name ? "#55555c" : "#1d1d1f"; ctx.fillText(fit(head), R, y); }
+      // colour scale: the one the window shows (the radar has its own)
+      const lg = S.tab === "radar" ? null : panel.querySelector(".tp-b .lg");
+      const cols = S.tab === "radar" ? RADAR_SCALE.map(x => x[1]) : lg ? [...lg.children].map(x => x.style.background) : [];
+      const nums = S.tab === "radar" ? RADAR_SCALE.map((x, i) => i % 3 === 0 ? [i / RADAR_SCALE.length, String(x[0])] : null).filter(Boolean)
+        : lg ? [...(lg.nextElementSibling?.children || [])].map(x => [parseFloat(x.style.left) / 100, x.textContent]) : [];
+      if (cols.length) {
+        y += 44; const bw = (W - 2 * PAD) / cols.length;
+        ctx.save(); ctx.beginPath(); ctx.roundRect(PAD, y, W - 2 * PAD, 20, 10); ctx.clip(); cols.forEach((cl, i) => { ctx.fillStyle = cl; ctx.fillRect(PAD + i * bw, y, bw + 1, 20); }); ctx.restore();
+        y += 48; setF(22, 500); ctx.fillStyle = "#6b6b70"; ctx.direction = "ltr"; ctx.textAlign = "center";
+        for (const [f, t] of nums) ctx.fillText(t, PAD + f * (W - 2 * PAD), y);
+        ctx.textAlign = "left"; ctx.direction = "rtl"; ctx.textAlign = "right"; setF(22, 400); ctx.fillText("מ״מ", R, y + 30); y += 30;
+      }
+      if (ptLines.length) {
+        y += 30; ctx.strokeStyle = "#ebe7dc"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(PAD, y); ctx.lineTo(R, y); ctx.stroke(); y += 14;
+        ptLines.forEach((t, i) => { y += i ? 44 : 50; setF(i ? 28 : 34, i ? 400 : 700); ctx.fillStyle = i ? "#55555c" : "#1d1d1f"; ctx.fillText(fit(t), R, y); });
+      }
+      y += 56; setF(22, 400); ctx.fillStyle = "#8a8a90"; ctx.fillText(S.tab === "fc" ? "תחזית מודלים, לא תחזית רשמית. בדקו התרעות לפני יציאה." : "לפי מכ״ם ותחנות השירות המטאורולוגי. הערכה, לא מדידה רשמית.", R, y);
+      y += 34; ctx.strokeStyle = "#e6e3da"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(PAD, y); ctx.lineTo(R, y); ctx.stroke();
+      y += 44; setF(28, 700); ctx.fillStyle = "#1d1d1f"; ctx.fillText("מפת שטח ואגני ניקוז", R, y);
+      setF(26, 400); ctx.fillStyle = "#6b6b70"; ctx.textAlign = "left"; ctx.direction = "ltr"; ctx.fillText("meir9884.github.io/hiking-map", PAD, y);
+      const out = document.createElement("canvas"); out.width = W; out.height = y + 40; out.getContext("2d").drawImage(c, 0, 0);
+      const blob = await new Promise(r => out.toBlob(r, "image/jpeg", 0.9));
+      const title = [kick, S.keep?.name].filter(Boolean).join(" · "), file = new File([blob], kick.replace(/[״ ]/g, "-") + ".jpg", { type: "image/jpeg" });
+      const url = location.href.split("?")[0], text = [title, head, ...ptLines.slice(0, 6), url].filter(Boolean).join("\n");
+      
+      if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title, text });
+      else if (navigator.share) await navigator.share({ title, text, url });
+      else { const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+    } catch (e) { if (e?.name !== "AbortError") console.warn("share", e); }
+    btn.disabled = false; btn.style.opacity = "";
+  }
   function floatBar() {
     const R = S.radar, day = R.mode === "past" && R.preset === "day";
     const bar = h("div", { class: "wx-fl" },
       h("div", { class: "r1" },
         h("button", { class: "rnd", id: "wx-fplay", type: "button", "aria-label": "הפעלה", onclick: () => radarPlay(!R.play) }),
         h("div", { class: "tt" }, h("b", {}, "מכ״ם גשם"), h("small", { id: "wx-ftm" }, "טוען…")),
+        shareBtn(),
         h("div", { class: "seg" },
           h("button", { type: "button", "aria-pressed": String(R.mode === "live"), onclick: () => radarRange("live") }, "שעתיים"),
           h("button", { type: "button", "aria-pressed": String(day), onclick: () => radarRange("day") }, "24 שע׳"))),
@@ -365,6 +435,7 @@
       h("div", { class: "r1" },
         h("button", { class: "rnd", id: "wx-bplay", type: "button", "aria-label": "הפעלה", onclick: () => fcPlay(!C.play) }),
         h("div", { class: "tt" }, h("b", { id: "wx-bttl" }, "תחזית גשם"), h("small", { id: "wx-btm" }, "טוען…")),
+        shareBtn(),
         h("div", { class: "seg" }, ...[["day", "ימים"], ["3h", "3 שע׳"]].map(([v, t]) =>
           h("button", { type: "button", "aria-pressed": String(C.mode === v), onclick: () => { C.mode = v; fcPlay(false); render(); } }, t)))),
       h("input", { type: "range", id: "wx-bpos", min: "0", max: "0", value: "0", "aria-label": "זמן", oninput: e => { fcPlay(false); if (C.mode === "day") C.day = +e.target.value; else C.step = +e.target.value; drawFc(); } }),
@@ -395,7 +466,7 @@
     radarStop();
     radarLoad();
     if (S.radar.mode === "live") S.radar.refresh = setInterval(() => { if (!S.radar.play) radarLoad(); }, 5 * 60e3);
-    if (map.getZoom() > 9.5) map.easeTo({ zoom: 8.3 });
+    if (map.getZoom() > 9.5 && !S.keep) map.easeTo({ zoom: 8.3 });
   }
 
   function renderRadar(body) {
@@ -520,6 +591,22 @@
       map.addLayer({ id: "wx-grid", type: "raster", source: "wx-grid", paint: { "raster-opacity": 0.75, "raster-fade-duration": 0, "raster-resampling": F.kind === "g" ? "linear" : "nearest" } }, firstSym());
     }
     S.field = { F, vals, scale };
+    areaSync();
+  }
+  // a basin was opened from its card: the mean and the peak of the field that is on the map now, inside the basin
+  function areaSync() {
+    $("wx-area")?.remove();
+    const pt = $("wx-pt"), K = S.keep, fd = S.field; if (!pt || !K?.polys?.length || !fd || S.tab === "radar") return;
+    const rings = K.polys.flatMap(g => g.type === "Polygon" ? g.coordinates : g.coordinates.flat());
+    let x0 = 180, y0 = 90, x1 = -180, y1 = -90; for (const r of rings) for (const [x, y] of r) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const n = 44, dx = (x1 - x0) / n, dy = (y1 - y0) / n; let sum = 0, cnt = 0, max = 0;
+    for (let j = 0; j < n; j++) { const y = y0 + (j + .5) * dy, xs = [];
+      for (const r of rings) for (let i = 0, k = r.length - 1; i < r.length; k = i++) { const a = r[i], b = r[k]; if ((a[1] > y) !== (b[1] > y)) xs.push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])); }
+      xs.sort((a, b) => a - b);
+      for (let i = 0; i < n; i++) { const x = x0 + (i + .5) * dx; let c = 0; for (const q of xs) if (q < x) c++; if (!(c & 1)) continue;
+        const v = fSample(fd.F, fd.vals, y, x); if (v == null) continue; sum += v; cnt++; if (v > max) max = v; } }
+    if (!cnt) return;
+    pt.before(h("div", { id: "wx-area", class: "pt", style: "margin-bottom:8px" }, h("b", {}, K.name), h("div", { class: "sub" }, `ממוצע בכל האגן: ${mm(sum / cnt)} מ״מ · הנקודה הגשומה ביותר: ${mm(max)} מ״מ`)));
   }
   const gridField = g => ({ kind: "g", g });
   function hideField() { if (map.getLayer("wx-grid")) map.removeLayer("wx-grid"); if (map.getSource("wx-grid")) map.removeSource("wx-grid"); S.field = null; }
@@ -789,6 +876,7 @@
   const nearCity = (la, lo) => CITIES.reduce((b, c) => { const d = Math.hypot((c[2] - lo) * 0.85, c[1] - la); return d < b[1] ? [c[0], d] : b; }, ["", 9])[0];
 
   async function histPoint() {
+    areaSync();
     const H = S.hist, box = $("wx-pt"); if (!box || !H.vals || !S.pt) return;
     const { lat, lng } = S.pt, F = H.F;
     const v = fSample(F, H.vals, lat, lng);
@@ -956,6 +1044,7 @@
   // ---------- point: all models side by side, plus the ECMWF ensemble (51 runs) ----------
   const ptCache = new Map();
   async function fcPoint() {
+    areaSync();
     const box = $("wx-pt"); if (!box || !S.pt) return;
     const { lat, lng } = S.pt, key = `${lat.toFixed(2)},${lng.toFixed(2)}`;
     box.className = ""; box.replaceChildren(h("div", { class: "empty" }, SPIN(), " משווה מודלים בנקודה…"));
@@ -975,6 +1064,7 @@
     } catch { box.className = "warn"; box.replaceChildren("לא הצלחתי להביא את התחזית לנקודה."); }
   }
   function fcPointRefresh() {
+    areaSync();
     const box = $("wx-pt"), C = S.fc, P = C.P; if (!box || !P || !C.W || !S.pt) return;
     const { lat, lng } = S.pt, t = P.a.hourly.time.map(x => x * 1000);
     const days = C.W.days.filter(w => w.d !== "all");
@@ -1068,9 +1158,10 @@
     const scrollY = panel.querySelector(".tp-b")?.scrollTop || 0;
     const head = h("div", { class: "tp-h" },
       h("div", { style: "flex:1;font-size:19px;font-weight:700" }, S.tab === "fc" ? "תחזית" : "מכ״ם"),
+      shareBtn(),
       h("button", { class: "off-btn", type: "button", "aria-label": "כיבוי (הורדה מהמפה)", title: "כיבוי – הורדה מהמפה", onclick: () => { close(); window.HF?.syncQuick?.(); } }),
       h("button", { class: "close", type: "button", "aria-label": "הסתרת החלון (השכבה נשארת)", style: "position:static", onclick: () => { minimize(); window.HF?.syncQuick?.(); } }));
-    head.children[1].innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M12 3.5v8"/><path d="M6.6 7.2a7.5 7.5 0 1 0 10.8 0"/></svg>';
+    head.children[2].innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M12 3.5v8"/><path d="M6.6 7.2a7.5 7.5 0 1 0 10.8 0"/></svg>';
     head.lastChild.innerHTML = '<svg viewBox="0 0 14 14" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="width:14px;height:14px"><path d="M2 2l10 10M12 2 2 12"/></svg>';
     // v47: the "מכ״ם" chip = radar + past rain; the "תחזית" chip = model forecast + floods (floods live in flood.js)
     const TABS = S.tab === "fc" ? [["fc", "תחזית מודלים"], ["flood", "שיטפונות"]] : [["radar", "מכ״ם"], ["hist", "גשם שירד"]];
@@ -1102,7 +1193,8 @@
   function open(tab) {
     if (tab === "fc") floodOff();
     if (S.open && tab && tab !== S.tab) { setTab(tab); if (S.min) restore(); return; }   // other chip: switch the window
-    HF.closeCard(); HF.toggleLayers(false); window.HFPlanner?.close?.();
+    if (S.keep) HF.hideCard(); else HF.closeCard();
+    HF.toggleLayers(false); window.HFPlanner?.close?.();
     window.HFFlood?.minimize?.();   // one window at a time (the flood lines stay on the map)
     S.open = true; S.min = false; S.hid = false; panel.classList.add("open"); btn.setAttribute("aria-expanded", "true");
     if (tab) S.tab = tab; else S.tab = store.get("hf_wx_tab") || "radar";
@@ -1111,9 +1203,20 @@
     if (S.tab === "radar") radarStart();
   }
   // X = hide the window only; the radar / forecast stays on the map until its quick-bar chip is tapped
-  function minimize() { if (!S.open) return; S.min = true; S.hid = false; panel.classList.remove("open"); clearPoint(); syncFloat(); }
+  function unkeep(clear) { if (S.keep) { S.keep = null; if (clear) HF.clearSel(); } }
+  // from a stream / basin card: the radar, the rain that fell or the forecast, on that place (its outline stays on the map)
+  function showAt(tab, ll, name, polys) {
+    S.keep = { name, polys };
+    HF.hideCard(); HF.toggleLayers(false);
+    if (!S.open) open(tab); else { window.HFFlood?.minimize?.(); if (tab === "fc") floodOff(); if (S.tab !== tab) setTab(tab); }
+    S.min = false; panel.classList.add("open");
+    if (tab === "radar") sheet(restSheet()); else if (ll) pick(ll);
+    areaSync(); syncFloat(); HF.syncQuick?.();
+  }
+  function minimize() { if (!S.open) return; unkeep(true); S.min = true; S.hid = false; panel.classList.remove("open"); clearPoint(); syncFloat(); }
   function restore() { if (!S.open) return; window.HFFlood?.minimize?.(); HF.closeCard(); S.min = false; S.hid = false; panel.classList.add("open"); sheet(restSheet()); }
   function close() {
+    unkeep(true);
     S.open = false; S.min = false; S.hid = false; S.tok = (S.tok || 0) + 1;
     panel.classList.remove("open"); btn.setAttribute("aria-expanded", "false");
     radarStop(); fcPlay(false); hideField(); clearPoint(); syncFloat();
@@ -1196,7 +1299,7 @@
   if (document.getElementById("stations")?.checked) map.once("idle", stSync);
   window.HFWeather = {
     stations: stSync,
-    rainNow, open, close, minimize, restore,
+    rainNow, open, close, minimize, restore, showAt, unkeep,
     isOpen: () => S.open,
     get min() { return !!S.min; },
     get tab() { return S.tab; },
@@ -1208,7 +1311,7 @@
       const low = phone.matches && panel.dataset.sheet === "peek";
       if (S.tab === "radar") { if (phone.matches && !low) { sheet("peek"); syncFloat(); return true; } return false; }
       if (low && S.tab === "fc") return false;
-      pick(ll); return true;
+      unkeep(true); pick(ll); return true;
     },
   };
 })();
