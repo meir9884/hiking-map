@@ -398,8 +398,9 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="route"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="3.5" cy="12.5" r="1.8"/><circle cx="12.5" cy="3.5" r="1.8"/><path d="M5 11.5c3-1 1.5-4.5 4-6.5 1-.8 1.5-1 2-1.2"/></svg>ציור מסלול</button>
   <button type="button" data-t="rec"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="3.6" fill="#dc2626"/></svg>הקלטת מסלול</button>
   <button type="button" data-t="trip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17v2M17.5 17v2M4 13l1.6-4.6A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.4L20 13v4H4z"/></svg>נסיעה משותפת</button>
+  <button type="button" data-t="up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-3.5-4.2-6-7.3-6-10.5a6 6 0 0 1 12 0c0 3.200-2.500 6.300-6 10.500z" opacity=".55"/><path d="M12 13V5M9 8l3-3 3 3"/></svg>אגן מעל נקודה</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
-  <div class="ver">גרסה 59</div>
+  <div class="ver">גרסה 60</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -459,7 +460,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <div class="status" id="off-status"></div>
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
-  <div class="ver">גרסה 59</div>
+  <div class="ver">גרסה 60</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -683,7 +684,7 @@ map.on("style.load", () => {
   // basins
   for (const lvl of LEVELS) {
     const id = "b-" + lvl;
-    map.addSource(id, { type: "geojson", data: emptyFC(), promoteId: "id", attribution: "אגנים: חישוב ממודל גובה Terrarium" });
+    map.addSource(id, { type: "geojson", data: emptyFC(), promoteId: "id", attribution: "אגנים: חישוב ממודל גובה Terrarium · שמות: המרכז למיפוי ישראל" });
     map.addLayer({ id: id + "-fill", type: "fill", source: id, layout: { visibility: "none" },
       paint: { "fill-color": "#0b6bcb", "fill-opacity": ["case", ["boolean", ["feature-state", "sel"], false], 0.22, ["boolean", ["feature-state", "up"], false], 0.12, ["boolean", ["feature-state", "hover"], false], 0.06, 0] } }, firstSymbol);
     map.addLayer({ id: id + "-line", type: "line", source: id, layout: { visibility: "none", "line-join": "round" },
@@ -958,6 +959,7 @@ function clearSel() {
   highlightStream(null);
   highlightTrail(null);
   pin?.remove(); pin = null;
+  upClear();
 }
 
 // ================= card =================
@@ -1732,6 +1734,11 @@ async function buildIndex() {
   for (const f of (await loadData("parking").catch(() => emptyFC())).features) out.push({ t: "park", label: f.properties.th ? "תחילת שביל" : "חניון", f });
   for (const f of tr.features) if (f.properties.name || f.properties.en) out.push({ t: "trail", label: f.properties.int ? "שביל ישראל" : "שביל " + (f.properties.cn || "מסומן"), f });
   for (const f of po.features) if (f.properties.name || f.properties.en) out.push({ t: "poi", label: (POI[f.properties.c] || POI.attraction).he, f });
+  // official geographic names (the Survey of Israel, data/names.json): hills, ruins, springs, caves, passes that the map's own data lacks
+  try {
+    const nm = await fetch("data/names.json").then(r => r.ok ? r.json() : null);
+    for (const [name, k, x, y, ele] of nm?.n || []) out.push({ t: "geo", mapi: 1, label: nm.kinds[k], sub: ele != null ? `גובה ${ele} מ׳ · שם רשמי` : "שם רשמי", f: { properties: { name }, geometry: { type: "Point", coordinates: [x / 1e5, y / 1e5] } } });
+  } catch { }
   for (const o of out) { const p = o.f.properties; o.keys = [p.name, p.en].filter(Boolean).map(norm); }
   return (index = out);
 }
@@ -1752,10 +1759,12 @@ async function search(q) {
     for (const k of o.keys) score = Math.max(score, k === n ? 4 : k.startsWith(n) || strip(k).startsWith(n) ? 3 : k.includes(" " + n) ? 2 : k.includes(n) ? 1 : 0);
     if (!score && words.length > 1 && o.keys.some(k => wordsHit(k + " " + norm(o.label)))) score = 0.9;
     // streams and basins first, then trails, then points of interest and parking; towns and streets come last (below)
-    if (score) hits.push([score + ({ basin: 0.9, stream: 0.85, trail: 0.6, poi: 0.4, meet: 0.3, park: o.f.properties.k === "h" ? 0.25 : 0.2 })[o.t], o]);
+    if (score) hits.push([score + ({ basin: 0.9, stream: 0.85, trail: 0.6, poi: 0.4, meet: 0.3, park: o.f.properties.k === "h" ? 0.25 : 0.2, geo: 0.1 })[o.t], o]);
   }
-  const seen = new Set();
-  hits = hits.sort((a, b) => b[0] - a[0]).map(h => h[1]).filter(o => { const k = o.label + "|" + (o.f.properties.name || o.f.properties.en); return !seen.has(k) && seen.add(k); }).slice(0, 8);
+  const seen = new Set(), own = new Set();
+  hits = hits.sort((a, b) => b[0] - a[0]).map(h => h[1]).filter(o => { const nm = o.f.properties.name || o.f.properties.en, k = o.label + "|" + nm;
+    if (o.mapi ? own.has(norm(nm)) : (own.add(norm(nm)), false)) return false;   // an official name the map already has under the same name
+    return !seen.has(k) && seen.add(k); }).slice(0, 8);
   const cc = parseCoords(q);
   if (cc) hits = [{ t: "coord", label: SYS_HE[cc.sys], f: { properties: { name: `${cc.lat.toFixed(5)}, ${cc.lng.toFixed(5)}` }, geometry: { type: "Point", coordinates: [cc.lng, cc.lat] } } }];
   renderHits(q, cc ? "" : "מחפש גם ערים ורחובות…");
@@ -2085,6 +2094,7 @@ $("tools").addEventListener("click", e => {
   else if (t === "rec") document.querySelector(".ctl-rec")?.click();
   else if (t === "trip") $("trip-btn").click();
   else if (t === "govmap") $("govmap-open").click();
+  else if (t === "up") upArm();
 });
 map.on("click", () => toggleTools(false));
 // quick bar: basins, radar, forecast, flood risk — the main things, always in view
@@ -2140,6 +2150,68 @@ $("quick").addEventListener("click", e => {
 document.addEventListener("click", () => setTimeout(syncQuick, 0), true);
 document.addEventListener("keydown", e => { if (e.key === "Escape" && document.activeElement !== $("q")) { closeCard(); toggleLayers(false); } });
 
+// ================= the catchment above a point =================
+// Everything that drains to a tapped spot, from the flow direction of every ~65 m cell (data/dir/*.png, written by
+// tools/dirs_tail.mjs from the same flow routing as the basins). The tiles are read only when the tool is used.
+const UP = { on: false, tiles: new Map(), TX0: 1218, TX1: 1228, TY0: 822, TY1: 848, WORLD: 256 * 2 ** 11, MAX: 500000 };
+UP.W = (UP.TX1 - UP.TX0 + 1) * 256; UP.H = (UP.TY1 - UP.TY0 + 1) * 256;
+const UDX = [1, -1, 0, 0, 1, 1, -1, -1], UDY = [0, 0, 1, -1, 1, -1, 1, -1];
+function upTile(k) {
+  if (!UP.tiles.has(k)) UP.tiles.set(k, (async () => {
+    const [tx, ty] = k.split("_").map(Number);
+    const buf = new Uint8Array(await (await fetch(`data/dir/${UP.TX0 + tx}_${UP.TY0 + ty}.png`)).arrayBuffer()), dv = new DataView(buf.buffer), parts = []; let p = 8;
+    while (p < buf.length) { const ln = dv.getUint32(p); if (String.fromCharCode(...buf.subarray(p + 4, p + 8)) === "IDAT") parts.push(buf.subarray(p + 8, p + 8 + ln)); p += 12 + ln; }
+    const raw = new Uint8Array(await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer()), out = new Uint8Array(65536);
+    for (let y = 0; y < 256; y++) out.set(raw.subarray(y * 257 + 1, y * 257 + 257), y * 256);
+    return out;
+  })().catch(() => null));
+  return UP.tiles.get(k);
+}
+function upShowHint(t, ms) { const h = $("hint"); h.textContent = t; h.classList.add("show"); clearTimeout(UP.ht); if (ms) UP.ht = setTimeout(hideHint, ms); }
+function upArm() { closeCard(); UP.on = true; upShowHint("לחצו על נקודה במפה (עדיף על נחל): אסמן את כל השטח שמתנקז אליה"); }
+function upClear() { if (map.getLayer("up-img")) map.removeLayer("up-img"); if (map.getSource("up-img")) map.removeSource("up-img"); }
+async function upPick(ll) {
+  UP.on = false; upShowHint("מחשב את האגן שמעל הנקודה…");
+  const { W, H, WORLD } = UP, got = new Map(), tok = UP.tok = (UP.tok || 0) + 1;
+  const need = async keys => { await Promise.all([...keys].filter(k => !got.has(k)).map(async k => got.set(k, await upTile(k)))); };
+  const dirAt = (x, y) => { const t = got.get((x >> 8) + "_" + (y >> 8)); return t ? t[(y & 255) * 256 + (x & 255)] : 8; };
+  const sn = Math.sin(ll.lat * Math.PI / 180);
+  let gx = Math.floor((ll.lng + 180) / 360 * WORLD - UP.TX0 * 256), gy = Math.floor((0.5 - Math.log((1 + sn) / (1 - sn)) / (4 * Math.PI)) * WORLD - UP.TY0 * 256);
+  if (gx < 1 || gy < 1 || gx >= W - 1 || gy >= H - 1) return upShowHint("הנקודה מחוץ לאזור שיש לו מודל זרימה.", 3500);
+  // a few cells downstream first: a tap beside a stream should mean the stream, not the slope next to it
+  for (let k = 0; k < 3; k++) { await need([(gx >> 8) + "_" + (gy >> 8)]); const d = dirAt(gx, gy); if (d > 7) break; gx += UDX[d]; gy += UDY[d]; }
+  const start = gy * W + gx, seen = new Set([start]); let front = [start];
+  while (front.length && seen.size <= UP.MAX) {
+    const keys = new Set();
+    for (const c of front) { const tx = (c % W) >> 8, ty = ((c / W) | 0) >> 8, fx = (c % W) & 255, fy = ((c / W) | 0) & 255;
+      for (const dx of fx === 0 ? [-1, 0] : fx === 255 ? [0, 1] : [0]) for (const dy of fy === 0 ? [-1, 0] : fy === 255 ? [0, 1] : [0]) keys.add((tx + dx) + "_" + (ty + dy)); }
+    await need(keys); if (tok !== UP.tok) return;
+    const next = [];
+    for (const c of front) { const cx = c % W, cy = (c / W) | 0;
+      for (let k = 0; k < 8; k++) { const nx = cx - UDX[k], ny = cy - UDY[k]; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const n = ny * W + nx; if (!seen.has(n) && dirAt(nx, ny) === k) { seen.add(n); next.push(n); } } }
+    front = next;
+  }
+  if (seen.size > UP.MAX) return upShowHint("האגן שמעל הנקודה גדול מ-2,000 קמ״ר. לאגן שלם לחצו על האגן עצמו במפה.", 5000);
+  // area, box, and a picture of the cells (the grid is the map's own projection, so the picture sits exactly)
+  let x0 = W, y0 = H, x1 = 0, y1 = 0, km2 = 0;
+  const latOf = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * (UP.TY0 * 256 + y) / WORLD))) * 180 / Math.PI, lonOf = x => (UP.TX0 * 256 + x) / WORLD * 360 - 180;
+  for (const c of seen) { const x = c % W, y = (c / W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; const m = 40075016.686 / WORLD * Math.cos(latOf(y + 0.5) * Math.PI / 180); km2 += m * m / 1e6; }
+  const cw = x1 - x0 + 1, ch = y1 - y0 + 1, cv = document.createElement("canvas"); cv.width = cw; cv.height = ch;
+  const ctx = cv.getContext("2d"), img = ctx.createImageData(cw, ch);
+  for (const c of seen) { const x = c % W, y = (c / W) | 0, edge = !seen.has(c - 1) || !seen.has(c + 1) || !seen.has(c - W) || !seen.has(c + W), o = ((y - y0) * cw + x - x0) * 4;
+    img.data[o] = 11; img.data[o + 1] = 107; img.data[o + 2] = 203; img.data[o + 3] = edge ? 235 : 70; }
+  ctx.putImageData(img, 0, 0);
+  hideHint(); clearSel();
+  const w = lonOf(x0), e = lonOf(x1 + 1), n = latOf(y0), s2 = latOf(y1 + 1);
+  map.addSource("up-img", { type: "image", url: cv.toDataURL(), coordinates: [[w, n], [e, n], [e, s2], [w, s2]] });
+  map.addLayer({ id: "up-img", type: "raster", source: "up-img", paint: { "raster-resampling": "nearest", "raster-fade-duration": 0 } });
+  const pt = { lng: lonOf(gx + 0.5), lat: latOf(gy + 0.5) };
+  openCard({ kind: "אגן מעל נקודה", name: `${km2 < 10 ? km2.toFixed(1) : fmt(km2)} קמ״ר מתנקזים לכאן`, meta: "כל השטח שגשם שיורד בו זורם אל הנקודה. חישוב ממודל גובה של כ-65 מ׳ לתא: במישור ובעיר הגבול פחות מדויק.", ll: pt, nav: true });
+  dropPin(pt);
+  map.fitBounds([[w, s2], [e, n]], { padding: fitPad(), maxZoom: 14, duration: 700 });
+}
+
 // ================= taps: POI › trail › stream › basin. Long-press (or right-click) = forecast & coordinates =================
 let lp = null, lpFired = false, pin = null, tapHints = 0;
 function dropPin(ll) { pin?.remove(); pin = new maplibregl.Marker({ color: "#0b6bcb", scale: 0.8 }).setLngLat(ll).addTo(map); }
@@ -2159,6 +2231,7 @@ map.on("contextmenu", e => { e.originalEvent.preventDefault(); lpCancel(); if (!
 
 map.on("click", e => {
   if (lpFired) { lpFired = false; return; }
+  if (UP.on) return upPick(e.lngLat);
   if (window.HFPlanner?.mapPick?.(e.lngLat)) return;
   const stn = map.getLayer("wx-st") && !(window.HFWeather?.isOpen() && !window.HFWeather.min) && map.queryRenderedFeatures(e.point, { layers: ["wx-st"] })[0];
   if (stn) return selectStation(JSON.parse(stn.properties.s));
