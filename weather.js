@@ -40,6 +40,7 @@
   .wxp .tabs { margin: 0 16px 10px; }
   .wxp .ctl { display: flex; align-items: center; gap: 8px; margin: 2px 0 8px; }
   .wxp .ctl input[type=range] { flex: 1; min-width: 0; accent-color: var(--water); }
+  .wxp input[type=range], .wx-fl input[type=range], .wx-fl .ends { direction: ltr; }   /* time runs left to right */
   .wxp .tm { font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 600; min-width: 8.5em; text-align: center; }
   .wxp .tm small { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }
   .wxp .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 8px; }
@@ -104,8 +105,8 @@
   @media (max-width: 640px) {
     .wxp { transition: height .32s cubic-bezier(.2,.8,.2,1), left .32s, right .32s, bottom .32s, border-radius .32s; }
     .wxp[data-sheet="peek"] { height: calc(178px + env(safe-area-inset-bottom)); }
-    body:has(#wxp.rdr.open[data-sheet="peek"]) .maplibregl-ctrl-bottom-right { bottom: calc(96px + env(safe-area-inset-bottom)); }   /* the bar is centred, full width: the map buttons step up above it */
-    .wxp.rdr[data-sheet="peek"] { left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); height: 84px; border-radius: 20px; padding-bottom: 0;
+    body:has(#wxp.rdr.open[data-sheet="peek"]) .maplibregl-ctrl-bottom-right { bottom: calc(110px + env(safe-area-inset-bottom)); }   /* the bar is centred, full width: the map buttons step up above it */
+    .wxp.rdr[data-sheet="peek"] { left: 12px; right: 12px; bottom: calc(28px + env(safe-area-inset-bottom)); height: 84px; border-radius: 20px; padding-bottom: 0;
                                    background: rgba(255,255,255,.74); box-shadow: 0 4px 18px rgba(17,24,39,.13); }
     .wxp.rdr[data-sheet="peek"] > .tp-h, .wxp.rdr[data-sheet="peek"] > .tabs, .wxp.rdr[data-sheet="peek"] > .tp-b { display: none; }
     .wxp.rdr[data-sheet="peek"] > .wx-fl { display: block; }
@@ -275,11 +276,21 @@
   const radarName = t => { const p = ilParts(t); return `${RADAR}${p.y}${pad(p.m)}${pad(p.d)}${pad(p.H)}${pad(p.M)}_0.png`; };
   const cache = new Map();   // url -> Promise<boolean> (image exists)
   const preload = url => {
-    if (!cache.has(url)) cache.set(url, new Promise(res => { const im = new Image(); im.onload = () => res(im.naturalWidth > 0); im.onerror = () => res(false); im.src = url; }));
+    // a picture that is not there yet (or a request the phone froze in the background) must not be remembered:
+    // only a picture that really loaded stays in the cache, and nothing waits longer than 9 seconds
+    if (!cache.has(url)) {
+      const p = new Promise(res => {
+        const im = new Image(); let done = false;
+        const fin = v => { if (done) return; done = true; clearTimeout(tm); if (!v && cache.get(url) === p) cache.delete(url); res(v); };
+        const tm = setTimeout(() => fin(false), 9000);
+        im.onload = () => fin(im.naturalWidth > 0); im.onerror = () => fin(false); im.src = url;
+      });
+      cache.set(url, p);
+    }
     if (cache.size > 400) cache.delete(cache.keys().next().value);
     return cache.get(url);
   };
-  async function radarLoad() {
+  async function radarLoad(quiet) {
     const R = S.radar, tok = ++R.token;
     radarPlay(false);
     let times = [];
@@ -292,7 +303,7 @@
       for (let t = end - span * 3600e3; t <= end; t += step * 60e3) times.push(Math.round(t / 300e3) * 300e3);
       times = [...new Set(times)];
     }
-    radarStatus(h("span", {}, SPIN(), " טוען תמונות מכ״ם…"));
+    if (!quiet) radarStatus(h("span", {}, SPIN(), " טוען תמונות מכ״ם…"));
     // load in small batches so the first frames show quickly
     const ok = new Array(times.length).fill(null);
     let shown = false;
@@ -304,6 +315,8 @@
       if (R.mode !== "live" && !shown && res.some(Boolean)) {
         shown = true; R.frames = times.filter((t, n) => ok[n]); radarUI(); radarShow(0);
       }
+      // "now": show the newest picture that has arrived so far instead of waiting for all of them
+      if (R.mode === "live" && !quiet && res.some(Boolean)) { R.frames = times.filter((t, n) => ok[n]); radarUI(); radarShow(R.frames.length - 1); }
     }
     R.frames = times.filter((t, n) => ok[n]);
     if (!R.frames.length) {
@@ -437,7 +450,7 @@
         h("button", { class: "rnd", id: "wx-bplay", type: "button", "aria-label": "הפעלה", onclick: () => fcPlay(!C.play) }),
         h("div", { class: "tt" }, h("b", { id: "wx-bttl" }, "תחזית גשם"), h("small", { id: "wx-btm" }, "טוען…")),
         shareBtn(),
-        h("div", { class: "seg" }, ...[["day", "ימים"], ["3h", "3 שע׳"]].map(([v, t]) =>
+        h("div", { class: "seg" }, ...[["3h", "3 שע׳"], ["day", "ימים"]].map(([v, t]) =>
           h("button", { type: "button", "aria-pressed": String(C.mode === v), onclick: () => { C.mode = v; fcPlay(false); render(); } }, t)))),
       h("input", { type: "range", id: "wx-bpos", min: "0", max: "0", value: "0", "aria-label": "זמן", oninput: e => { fcPlay(false); if (C.mode === "day") C.day = +e.target.value; else C.step = +e.target.value; drawFc(); } }),
       h("div", { class: "ends" }, h("span", { id: "wx-b0" }), h("span", { id: "wx-b1" })));
@@ -466,9 +479,11 @@
   function radarStart() {
     radarStop();
     radarLoad();
-    if (S.radar.mode === "live") S.radar.refresh = setInterval(() => { if (!S.radar.play) radarLoad(); }, 5 * 60e3);
+    if (S.radar.mode === "live") S.radar.refresh = setInterval(() => { if (!S.radar.play) radarLoad(true); }, 5 * 60e3);
     if (map.getZoom() > 9.5 && !S.keep) map.easeTo({ zoom: 8.3 });
   }
+
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && S.open && S.tab === "radar" && S.radar.mode === "live" && !S.radar.play) radarLoad(true); });
 
   function renderRadar(body) {
     const R = S.radar;
@@ -970,7 +985,7 @@
       ...[...MODELS.map(([m, n, , , c]) => [m, n, c]), ["mean", "ממוצע", "#111827"]].map(([m, n, c]) => h("button", { class: "chip", type: "button", "aria-pressed": String(C.model === m), onclick: () => { C.model = m; render(); } },
         h("i", { style: `background:${c}` }), n))));
     const seg = h("div", { class: "seg", style: "margin:2px 0 8px" },
-      ...[["day", "לפי יום"], ["3h", "כל 3 שעות"]].map(([v, t]) => h("button", { type: "button", "aria-pressed": String(C.mode === v), onclick: () => { C.mode = v; fcPlay(false); render(); } }, t)));
+      ...[["3h", "כל 3 שעות"], ["day", "לפי יום"]].map(([v, t]) => h("button", { type: "button", "aria-pressed": String(C.mode === v), onclick: () => { C.mode = v; fcPlay(false); render(); } }, t)));
     body.append(seg);
     const box = h("div", {}, h("div", { class: "empty" }, SPIN(), ` טוען ${MODELS.length} מודלים…`));
     body.append(box);
