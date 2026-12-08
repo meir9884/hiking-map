@@ -134,7 +134,7 @@
     .wx-fl .ends { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: -3px; }
     /* the rain-rate key: a hairline strip on the right edge, above the map buttons */
     /* the small rain key is one of the map's own buttons column (top of it): same right edge, same white card, and it moves with them */
-    #wx-lgf.on { display: flex; align-items: stretch; justify-content: center; gap: 3px; box-sizing: border-box; min-width: 29px; padding: 6px 4px; border-radius: 12px; font-size: 8.5px; line-height: 1; color: var(--muted);
+    #wx-lgf.on { display: flex; flex-direction: row-reverse; align-items: stretch; justify-content: center; gap: 3px; box-sizing: border-box; min-width: 29px; padding: 6px 4px; border-radius: 12px; font-size: 8.5px; line-height: 1; color: var(--muted);
                  background: #fff; box-shadow: var(--shadow); font-variant-numeric: tabular-nums; direction: ltr; pointer-events: none; }
     #wx-lgf.on.up { position: fixed; z-index: 4; right: 10px; margin: 0; }   /* sheet half open: the buttons are under it, the key sits just above the sheet */
     body:has(#card.open) #wx-lgf.on { display: none; }   /* a place card is up */
