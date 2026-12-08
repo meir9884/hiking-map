@@ -470,8 +470,16 @@
   const lgf = h("div", { id: "wx-lgf", class: "glass" }, h("div", { class: "st" }, ...RADAR_SCALE.map(x => h("span", { style: `background:${x[1]}` }))),
     h("div", { class: "nm" }, ...["0.1", "2", "13", "50", "מ״מ"].map(t => h("span", {}, t))));
   document.body.append(lgf);
+  let lgfT = 0;
   function syncFloat() {
-    const on = S.open && S.tab === "radar", shown = panel.classList.contains("open");
+    // radar: mm per hour; rain that fell / forecast: the scale of the field that is on the map now (it changes with the period)
+    const sc = S.tab === "radar" ? SCALES.short : S.field && S.tab !== "radar" ? S.field.scale : null;
+    const on = S.open && !!sc, shown = panel.classList.contains("open");
+    if (sc) { const f = v => v >= 1000 ? (v / 1000) + "k" : String(v); lgf.lastChild.replaceChildren(...[f(sc[0]), f(sc[4]), f(sc[8]), f(sc[13]), "מ״מ"].map(t => h("span", {}, t))); }
+    // folded: beside the bar. half open: just above the sheet (measured once the sheet has settled). full: the sheet covers the map
+    const half = shown && panel.dataset.sheet === "half" && phone.matches;
+    clearTimeout(lgfT); lgf.style.bottom = "";
+    if (on && half) lgfT = setTimeout(() => { if (panel.dataset.sheet !== "half" || !panel.classList.contains("open")) return; lgf.style.bottom = (innerHeight - panel.getBoundingClientRect().top + 10) + "px"; lgf.classList.add("on"); }, 380);
     lgf.classList.toggle("on", on && (!shown || panel.dataset.sheet === "peek"));
     lgf.classList.toggle("low", on && !shown);
   }
@@ -607,7 +615,7 @@
       map.addLayer({ id: "wx-grid", type: "raster", source: "wx-grid", paint: { "raster-opacity": 0.75, "raster-fade-duration": 0, "raster-resampling": F.kind === "g" ? "linear" : "nearest" } }, firstSym());
     }
     S.field = { F, vals, scale };
-    areaSync();
+    areaSync(); syncFloat();
   }
   // a basin was opened from its card: the mean and the peak of the field that is on the map now, inside the basin
   function areaSync() {
@@ -625,7 +633,7 @@
     pt.before(h("div", { id: "wx-area", class: "pt", style: "margin-bottom:8px" }, h("b", {}, K.name), h("div", { class: "sub" }, `ממוצע בכל האגן: ${mm(sum / cnt)} מ״מ · הנקודה הגשומה ביותר: ${mm(max)} מ״מ`)));
   }
   const gridField = g => ({ kind: "g", g });
-  function hideField() { if (map.getLayer("wx-grid")) map.removeLayer("wx-grid"); if (map.getSource("wx-grid")) map.removeSource("wx-grid"); S.field = null; }
+  function hideField() { if (map.getLayer("wx-grid")) map.removeLayer("wx-grid"); if (map.getSource("wx-grid")) map.removeSource("wx-grid"); S.field = null; syncFloat(); }
   map.on("style.load", () => { if (S.field && S.open) { const { F, vals, scale } = S.field; S.field = null; setTimeout(() => showField(F, vals, scale), 0); } });
 
   // colour bar with its numbers under the edges between colours, like the IMS legend
