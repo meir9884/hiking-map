@@ -447,7 +447,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-3.5-4.2-6-7.3-6-10.5a6 6 0 0 1 12 0c0 3.200-2.500 6.300-6 10.500z" opacity=".55"/><path d="M12 13V5M9 8l3-3 3 3"/></svg>אגן מעל נקודה</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
   <button type="button" id="intro-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.600 9.300a2.500 2.500 0 1 1 3.600 2.300c-.800.500-1.200 1-1.200 1.900M12 17h.01"/></svg>מה אפשר לעשות כאן</button>
-  <div class="ver">גרסה 70</div>
+  <div class="ver">גרסה 71</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -507,7 +507,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <div class="status" id="off-status"></div>
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
-    <div class="ver">גרסה 70</div>
+    <div class="ver">גרסה 71</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -1092,18 +1092,19 @@ const safeInset = (() => {
 // o: prop ("height" | "maxHeight"), stops() → {name: px} from the lowest to the highest, get() / set(name), scroller() → the scrolling element, dismiss()
 function sheetDrag(panel, o) {
   // first times a sheet comes up: it hops once and says it can be dragged; a real drag ends the lessons
-  let wasOpen = panel.classList.contains("open");
+  let wasOpen = panel.classList.contains("open"), hop = null;
+  panel.addEventListener("touchstart", () => { hop?.cancel(); hop = null; }, { passive: true });   // a finger on the sheet ends the demonstration
   new MutationObserver(() => {
     const on = panel.classList.contains("open"); if (on === wasOpen) return; wasOpen = on;
     if (!on || !mobile.matches || store.get("hf_sheet_ok") || (store.get("hf_sheet_n") || 0) >= 3 || sheetDrag.busy || !$("intro").hidden) return;
     sheetDrag.busy = true; store.set("hf_sheet_n", (store.get("hf_sheet_n") || 0) + 1);
     setTimeout(() => {
       if (!panel.classList.contains("open") || mine) { sheetDrag.busy = false; return; }
-      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) panel.animate([{ transform: "translateY(0)" }, { transform: "translateY(-30px)", offset: .3 }, { transform: "translateY(0)", offset: .55 }, { transform: "translateY(-12px)", offset: .75 }, { transform: "translateY(0)" }], { duration: 1200, easing: "ease-in-out" });
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) hop = panel.animate([{ transform: "translateY(0)" }, { transform: "translateY(-34px)", offset: .22 }, { transform: "translateY(0)", offset: .45 }, { transform: "translateY(0)" }], { duration: 1500, iterations: 3, easing: "ease-in-out" });   // three hops, a pause after each
       const tip = document.createElement("div"); tip.className = "sheet-tip"; tip.textContent = "אפשר לגרור את החלונית למעלה ולמטה";
       tip.style.top = Math.max(70, panel.getBoundingClientRect().top - 48) + "px"; document.body.append(tip);
       requestAnimationFrame(() => tip.classList.add("on"));
-      setTimeout(() => { tip.classList.remove("on"); setTimeout(() => { tip.remove(); sheetDrag.busy = false; }, 300); }, 3200);
+      setTimeout(() => { tip.classList.remove("on"); setTimeout(() => { tip.remove(); sheetDrag.busy = false; }, 300); }, 5200);
     }, 750);
   }).observe(panel, { attributes: true, attributeFilter: ["class"] });
   const P = o.prop || "height";
