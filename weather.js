@@ -17,6 +17,10 @@
     [13, "#fefd19"], [18, "#ffcf00"], [24, "#ffa800"], [30, "#ff7d01"], [40, "#fb3f00"], [50, "#e10a12"], [100, "#d00078"], [200, "#ff00fe"]];
   const MODELS = [
     ["ecmwf_ifs", "ECMWF", "EC", "אירופי", "#0b6bcb"], ["icon_seamless", "ICON", "ICON", "גרמני", "#dc2626"], ["gfs_seamless", "GFS", "GFS", "אמריקאי", "#15803d"]];
+  // the point comparison adds ECMWF's AI model; the rain maps keep the three above (their grid is prepared by the runner)
+  const PT_MODELS = [...MODELS, ["ecmwf_aifs025_single", "ECMWF AIFS", "AIFS", "אירופי, בינה מלאכותית", "#7c3aed"]];
+  // ensembles: many runs of one model, each started a little differently. Four systems, 186 runs together
+  const ENS_SETS = [["ecmwf_ifs025", "ECMWF"], ["ncep_gefs_seamless", "GEFS"], ["icon_seamless_eps", "ICON"], ["google_weathernext2_ensemble", "Google"]];
   // rain colours = the IMS radar colour bar, so the maps read like the ones on ims.gov.il
   const RAIN_COLORS = RADAR_SCALE.map(x => x[1]);
   const SCALES = {
@@ -1127,7 +1131,7 @@
     if (on && C.W) C.play = setInterval(() => { if (C.mode === "day") C.day = (C.day + 1) % C.W.days.length; else C.step = (C.step + 1) % C.W.steps.length; drawFc(); }, C.mode === "day" ? 1100 : 700);
   }
 
-  // ---------- point: all models side by side, plus the ECMWF ensemble (51 runs) ----------
+  // ---------- point: all models side by side, plus the ensembles (ENS_SETS) ----------
   const ptCache = new Map();
   async function fcPoint() {
     areaSync();
@@ -1139,8 +1143,8 @@
       if (!P || Date.now() - P.at > 30 * 60e3) {
         const q = `latitude=${lat.toFixed(3)}&longitude=${lng.toFixed(3)}&forecast_days=7&timeformat=unixtime&timezone=Asia%2FJerusalem`;
         const [a, e] = await Promise.all([
-          getJSON(`${OM}?${q}&hourly=precipitation,temperature_2m&models=${MODELS.map(m => m[0]).join(",")}`),
-          getJSON(`${ENS}?${q}&hourly=precipitation&models=ecmwf_ifs025`).catch(() => null)]);
+          getJSON(`${OM}?${q}&hourly=precipitation,temperature_2m&models=${PT_MODELS.map(m => m[0]).join(",")}`),
+          getJSON(`${ENS}?${q}&hourly=precipitation&models=${ENS_SETS.map(m => m[0]).join(",")}`).catch(() => getJSON(`${ENS}?${q}&hourly=precipitation&models=ecmwf_ifs025`)).catch(() => null)]);
         P = { a, e, at: Date.now() };
         ptCache.set(key, P);
       }
@@ -1154,18 +1158,25 @@
     const box = $("wx-pt"), C = S.fc, P = C.P; if (!box || !P || !C.W || !S.pt) return;
     const { lat, lng } = S.pt, t = P.a.hourly.time.map(x => x * 1000);
     const days = C.W.days.filter(w => w.d !== "all");
-    const tab = MODELS.map(([m]) => days.map(w => sumWin(t, P.a.hourly["precipitation_" + m] || [], w.t0, w.t1)));
+    const tab = PT_MODELS.map(([m]) => days.map(w => sumWin(t, P.a.hourly["precipitation_" + m] || [], w.t0, w.t1)));
     const tot = tab.map(r => r.some(v => v != null) ? r.reduce((s, v) => s + (v || 0), 0) : null);
-    // ensemble: share of the 51 runs with at least 1 mm that day
-    let ensP = null, ensMed = null;
+    // ensembles: for each day, the share of runs with at least 1 mm. Every system counts the same, however many runs it has
+    let ensP = null, ensMed = null, ensTxt = "";
     if (P.e?.hourly) {
-      const te = P.e.hourly.time.map(x => x * 1000), mem = Object.keys(P.e.hourly).filter(k => k.startsWith("precipitation"));
-      ensP = days.map(w => { const v = mem.map(k => sumWin(te, P.e.hourly[k], w.t0, w.t1)).filter(x => x != null); return v.length ? Math.round(100 * v.filter(x => x >= 1).length / v.length) : null; });
+      const te = P.e.hourly.time.map(x => x * 1000), sets = new Map();
+      for (const k of Object.keys(P.e.hourly)) { const m = /^precipitation(?:_member\d+)?(?:_(.+))?$/.exec(k); if (!m) continue; const id = m[1] || "ecmwf_ifs025"; if (!sets.has(id)) sets.set(id, []); sets.get(id).push(k); }
+      const live = [...sets].filter(([, ks]) => ks.some(k => P.e.hourly[k].some(v => v != null)));
+      const mem = live.flatMap(([, ks]) => ks);
+      ensP = days.map(w => {
+        const shares = live.map(([, ks]) => { const v = ks.map(k => sumWin(te, P.e.hourly[k], w.t0, w.t1)).filter(x => x != null); return v.length ? v.filter(x => x >= 1).length / v.length : null; }).filter(x => x != null);
+        return shares.length ? Math.round(100 * shares.reduce((a, b) => a + b, 0) / shares.length) : null; });
       const totals = mem.map(k => sumWin(te, P.e.hourly[k], days[0].t0, days[days.length - 1].t1)).filter(x => x != null).sort((a, b) => a - b);
       if (totals.length) ensMed = { p10: totals[Math.floor(totals.length * 0.1)], p50: totals[Math.floor(totals.length * 0.5)], p90: totals[Math.floor(totals.length * 0.9)] };
+      const names = live.map(([id]) => (ENS_SETS.find(x => id.startsWith(x[0])) || [0, id])[1]);
+      ensTxt = live.length > 1 ? `${mem.length} תרחישים מ-${live.length} אנסמבלים (\u2066${names.join(", ")}\u2069)` : `${mem.length} תרחישים של ${names[0] || "ECMWF"}`;
     }
     // analysis in words
-    const ok = tot.map((v, k) => [MODELS[k], v]).filter(x => x[1] != null).sort((a, b) => b[1] - a[1]);
+    const ok = tot.map((v, k) => [PT_MODELS[k], v]).filter(x => x[1] != null).sort((a, b) => b[1] - a[1]);
     const wetModels = ok.filter(x => x[1] >= 2);
     const lines = [];
     if (ok.length) {
@@ -1179,20 +1190,20 @@
         const dayWet = days.map((w, k) => [w, tab.filter(r => (r[k] || 0) >= 1).length]).filter(x => x[1] >= Math.ceil(ok.length / 2));
         if (dayWet.length) lines.push(h("div", { style: "margin-top:4px" }, "רוב המודלים צופים גשם: ", h("b", {}, dayWet.map(x => x[0].lbl).join(", ")), "."));
       }
-      if (ensMed && hi[1] >= 1) lines.push(h("div", { style: "margin-top:4px" }, `51 התרחישים של ECMWF: בדרך כלל ${mm(ensMed.p10)}–${mm(ensMed.p90)} מ״מ השבוע, באמצע ${mm(ensMed.p50)} מ״מ.`));
+      if (ensMed && hi[1] >= 1) lines.push(h("div", { style: "margin-top:4px" }, `לפי ${ensTxt}: בדרך כלל ${mm(ensMed.p10)}–${mm(ensMed.p90)} מ״מ השבוע, באמצע ${mm(ensMed.p50)} מ״מ.`));
     }
     // the table: days × models
     const cell = v => { const c = colorOf(v, SCALES.short); return h("td", { style: c ? `background:${c};color:${textOn(c)}` : "color:#9ca3af" }, v == null ? "—" : v < 0.1 ? "0" : mm(v)); };
     const table = h("table", { class: "mt" },
-      h("tr", {}, h("th", {}, ""), ...MODELS.map(m => h("th", { style: `color:${m[4]}` }, m[2]))),
+      h("tr", {}, h("th", {}, ""), ...PT_MODELS.map(m => h("th", { style: `color:${m[4]}` }, m[2]))),
       ...days.map((w, k) => h("tr", {}, h("td", {}, w.lbl), ...tab.map(r => cell(r[k])))),
       h("tr", { class: "tot" }, h("td", {}, "סה״כ"), ...tot.map(v => h("td", {}, v == null ? "—" : mm(v)))));
-    if (ensP) table.append(h("tr", {}, h("td", { colspan: "8", style: "text-align:right;padding-top:8px;font-size:11px;color:var(--muted)" }, "סיכוי ל-1 מ״מ ומעלה לפי 51 תרחישים של ECMWF:")),
+    if (ensP) table.append(h("tr", {}, h("td", { colspan: "8", style: "text-align:right;padding-top:8px;font-size:11px;color:var(--muted)" }, `סיכוי ל-1 מ״מ ומעלה לפי ${ensTxt}:`)),
       h("tr", {}, h("td", { colspan: "8", style: "padding:0" }, h("div", { style: "display:flex;gap:4px" }, ...days.map((w, k) => h("div", { style: `flex:1;text-align:center;font-size:11px;border-radius:6px;padding:3px 0;background:rgba(42,120,214,${(ensP[k] || 0) / 100 * 0.85 + 0.04});color:${(ensP[k] || 0) > 55 ? "#fff" : "#1e3a8a"}` }, `${ensP[k] ?? "—"}%`, h("div", { style: "font-size:9px;opacity:.8" }, w.lbl)))))));
     // cumulative lines: how much rain each model adds up over the week
     const chart = cumChart(t, P.a.hourly, days[0].t0, days[days.length - 1].t1);
     const tempTxt = (() => {
-      const mx = MODELS.map(([m]) => { const a = P.a.hourly["temperature_2m_" + m] || []; return days.map(w => { let x = -99; t.forEach((tt, k) => { if (tt > w.t0 && tt <= w.t1 && a[k] != null) x = Math.max(x, a[k]); }); return x > -99 ? x : null; }); });
+      const mx = PT_MODELS.map(([m]) => { const a = P.a.hourly["temperature_2m_" + m] || []; return days.map(w => { let x = -99; t.forEach((tt, k) => { if (tt > w.t0 && tt <= w.t1 && a[k] != null) x = Math.max(x, a[k]); }); return x > -99 ? x : null; }); });
       return days.slice(0, 3).map((w, k) => { const v = mx.map(r => r[k]).filter(x => x != null); return v.length ? `${w.lbl} ${Math.round(Math.min(...v))}°–${Math.round(Math.max(...v))}°` : ""; }).filter(Boolean).join(" · ");
     })();
     box.className = "";
@@ -1210,7 +1221,7 @@
   }
   function cumChart(t, H, t0, t1) {
     const W = 300, Ht = 90, x = tt => W - (tt - t0) / (t1 - t0) * W;
-    const series = MODELS.map(([m, n, , , c]) => { let s = 0; const pts = [[x(t0), 0]]; t.forEach((tt, k) => { if (tt > t0 && tt <= t1) { s += H["precipitation_" + m]?.[k] || 0; pts.push([x(tt), s]); } }); return { n, c, pts, s }; });
+    const series = PT_MODELS.map(([m, n, , , c]) => { let s = 0; const pts = [[x(t0), 0]]; t.forEach((tt, k) => { if (tt > t0 && tt <= t1) { s += H["precipitation_" + m]?.[k] || 0; pts.push([x(tt), s]); } }); return { n, c, pts, s }; });
     const mx = Math.max(2, ...series.map(s => s.s));
     const svg = svgEl("svg", { class: "ch", viewBox: `0 -6 ${W} ${Ht + 22}`, style: "margin-top:12px" });
     for (let d = Math.ceil(t0 / 86400e3) * 86400e3; d < t1; d += 86400e3) { const xx = x(ilTime(ilDate(d))); if (xx > 0 && xx < W) svg.append(svgEl("line", { x1: xx, x2: xx, y1: 0, y2: Ht, stroke: "rgba(17,24,39,.07)" })); }
