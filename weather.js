@@ -505,18 +505,13 @@
     h("div", { class: "nm" }, ...["0.1", "2", "13", "50", "מ״מ"].map(t => h("span", {}, t))));
   const lgfHome = () => { const c = document.querySelector(".maplibregl-ctrl-bottom-right"); if (c && c.firstChild !== lgf) c.prepend(lgf); else if (!c && !lgf.parentNode) document.body.append(lgf); };
   lgfHome();
-  let lgfT = 0;
   function syncFloat() {
     // radar: mm per hour; rain that fell / forecast: the scale of the field that is on the map now (it changes with the period)
     const sc = S.tab === "radar" ? SCALES.short : S.field && S.tab !== "radar" ? S.field.scale : null;
     const on = S.open && !!sc, shown = panel.classList.contains("open");
     if (sc) { const f = v => v >= 1000 ? (v / 1000) + "k" : String(v); lgf.lastChild.replaceChildren(...[f(sc[0]), f(sc[4]), f(sc[8]), f(sc[13]), "מ״מ"].map(t => h("span", {}, t))); }
-    // folded: beside the bar. half open: just above the sheet (measured once the sheet has settled). full: the sheet covers the map
-    const half = shown && panel.dataset.sheet === "half" && phone.matches;
-    lgfHome(); clearTimeout(lgfT); lgf.style.bottom = ""; lgf.classList.remove("up");
-    if (on && half) lgfT = setTimeout(() => { if (panel.dataset.sheet !== "half" || !panel.classList.contains("open")) return; const full = panel.querySelector(".tp-b .lg")?.getBoundingClientRect();
-      if (full && full.height && full.top < innerHeight - 6 && full.bottom > panel.getBoundingClientRect().top) return;   // the full colour key of the sheet is on screen: one is enough
-      lgf.style.bottom = (innerHeight - panel.getBoundingClientRect().top + 10) + "px"; lgf.classList.add("on", "up"); }, 380);
+    // only while the sheet is folded or put away: once it is raised, its own full colour key is the one to read
+    lgfHome(); lgf.style.bottom = ""; lgf.classList.remove("up");
     lgf.classList.toggle("on", on && (!shown || panel.dataset.sheet === "peek"));
     lgf.classList.toggle("low", on && !shown);
   }
@@ -1239,8 +1234,6 @@
   const floats = () => S.tab === "radar" || S.tab === "fc";   // these two rest as a small floating bar on a phone
   const restSheet = () => phone.matches ? (floats() ? "peek" : "half") : "full";   // the radar rests as the floating bar
   // phones: the sheet follows the finger and settles on the nearest stop; pulled below the lowest stop it hides (the layer stays)
-  panel.addEventListener("scroll", () => { if (panel.dataset.sheet === "half") syncFloat(); }, { capture: true, passive: true });
-  panel.addEventListener("transitionend", e => { if (e.target === panel && panel.dataset.sheet === "half") syncFloat(); });   // the sheet has settled: look again
   HF.sheetDrag(panel, { get: () => panel.dataset.sheet || "half", set: sheet, scroller: () => panel.querySelector(".tp-b"),
     dismiss: () => { minimize(); HF.syncQuick(); },
     stops: () => { const i = HF.safeInset(); return { peek: floats() ? 84 : 178 + i.bottom, half: innerHeight * .46, full: innerHeight - 70 - i.top }; } });
