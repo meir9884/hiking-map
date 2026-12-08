@@ -87,7 +87,7 @@
   .tp .grab::after { content: ""; position: absolute; left: 50%; top: 8px; width: 40px; height: 5px; margin-left: -20px; border-radius: 99px; background: rgba(17,24,39,.22); }
   .tp .peekline { display: none; }
   @media (max-width: 640px) {
-    .tp { top: auto; bottom: 0; right: 0; left: 0; width: auto; max-height: none; height: calc(100dvh - 70px - env(safe-area-inset-top)); border-radius: 18px 18px 0 0;
+    .tp { top: auto; bottom: 0; right: 0; left: 0; width: auto; max-height: none; height: calc(100dvh - 70px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0;
           padding-bottom: env(safe-area-inset-bottom); transition: height .28s cubic-bezier(.2,.8,.2,1); }
     .tp .grab { display: block; }
     .tp[data-sheet="half"] { height: 46dvh; }

@@ -140,7 +140,7 @@
     // phones: drag the sheet up to see the whole list, down to shrink / hide it (the lines stay on the map)
     window.HF?.sheetDrag?.(panel, { get: () => panel.dataset.sheet || "half", set: n => { panel.dataset.sheet = n; }, scroller: () => panel,
       dismiss: () => { minimize(); window.HF?.syncQuick?.(); },
-      stops: () => ({ half: innerHeight * .46, full: innerHeight - 70 - window.HF.safeInset().top }) });
+      stops: () => ({ half: innerHeight * .46, full: innerHeight - 70 - window.HF.safeInset().top - window.HF.safeInset().bottom }) });
     document.body.append(panel);
     return panel;
   }
