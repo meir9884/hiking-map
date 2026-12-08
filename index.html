@@ -459,7 +459,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-3.5-4.2-6-7.3-6-10.5a6 6 0 0 1 12 0c0 3.200-2.500 6.300-6 10.500z" opacity=".55"/><path d="M12 13V5M9 8l3-3 3 3"/></svg>אגן מעל נקודה</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
   <button type="button" id="intro-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.600 9.300a2.500 2.500 0 1 1 3.600 2.300c-.800.500-1.200 1-1.200 1.900M12 17h.01"/></svg>מה אפשר לעשות כאן</button>
-  <div class="ver">גרסה 75</div>
+  <div class="ver">גרסה 76</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -521,7 +521,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <div class="status" id="off-status"></div>
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
-    <div class="ver">גרסה 75</div>
+    <div class="ver">גרסה 76</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -1085,9 +1085,37 @@ function basinAt(pt, ll) {
   const l = state.basins && `b-${state.basins}-fill`, f = l && map.getLayer(l) && map.getLayoutProperty(l, "visibility") !== "none" && map.queryRenderedFeatures(pt, { layers: [l] })[0];
   return f ? selectBasin(state.basins, f.properties.id, ll, true) : null;
 }
+// what is under a tap while a rain window is up: the basin (when basins are on the map) and, zoomed in, a named stream
+function hitAt(pt) {
+  const vis = l => map.getLayer(l) && map.getLayoutProperty(l, "visibility") !== "none";
+  const l = state.basins && `b-${state.basins}-fill`, b = l && vis(l) && map.queryRenderedFeatures(pt, { layers: [l] })[0];
+  if (!b) return null;
+  const s = map.getZoom() >= 11 && vis("streams-hit") && map.queryRenderedFeatures(pt, { layers: ["streams-hit"] })[0];
+  return { basin: b.properties.id, stream: (s && s.properties.name) || null };
+}
+// mark a stream on the map (no card) and hand back its line
+async function pickStream(name) {
+  clearSel(); highlightStream(name, false);
+  const f = (await loadData("streams")).features.find(x => x.properties.name === name);
+  return f ? { name, lines: f.geometry.type === "LineString" ? [f.geometry.coordinates] : f.geometry.coordinates } : null;
+}
+// the name of the basin a point drains to
+async function basinName(ll) {
+  try {
+    const { byId } = await getLevel(state.basins || "main"), x = ll.lng, y = ll.lat;
+    const inRing = r => { let c = false; for (let i = 0, k = r.length - 1; i < r.length; k = i++) { const a = r[i], b = r[k]; if ((a[1] > y) !== (b[1] > y) && x < a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])) c = !c; } return c; };
+    for (const f of byId.values()) { const g = f.geometry, ps = g.type === "Polygon" ? [g.coordinates] : g.coordinates; if (ps.some(p => inRing(p[0]))) return f.properties.name || null; }
+  } catch { }
+  return null;
+}
 function hideCard() { current = null; $("card").classList.remove("open"); }   // the card goes, its outline stays on the map
 for (const [id, tab] of [["c-fell", "hist"]])
-  $(id).addEventListener("click", () => { if (current) window.HFWeather?.showAt(tab, current.ll, (/^נחל/.test(current.kind) || /^אגן ניקוז/.test(current.kind)) ? `${current.kind === "נחל" ? "" : "אגן "}${current.name}` : current.name, selGeom); });
+  $(id).addEventListener("click", () => {
+    if (!current) return;
+    const c = current;
+    if (c.kind === "נחל") pickStream(c.name).then(r => window.HFWeather?.showAt(tab, c.ll, c.name, null, r?.lines));
+    else window.HFWeather?.showAt(tab, c.ll, /^אגן ניקוז/.test(c.kind) ? "אגן " + c.name : c.name, selGeom);
+  });
 function closeCard() {
   clearSel(); current = null; $("card").classList.remove("open");
   const wx = window.HFWeather, fl = window.HFFlood;
@@ -1949,15 +1977,16 @@ function choose(i) {
     selectTrail(p, { lng: c[0], lat: c[1] });
   } else if (o.t === "stream") {
     fitTo(g);
-    const c = g.coordinates[0][Math.floor(g.coordinates[0].length / 2)];
-    selectStream(p, { lng: c[0], lat: c[1] });
+    const c = g.coordinates[0][Math.floor(g.coordinates[0].length / 2)], sll = { lng: c[0], lat: c[1] };
+    if (!window.HFWeather?.take?.(sll, () => pickStream(p.name))) selectStream(p, sll);
   } else {
     if (state.basins !== "main") setSeg("basins", "main");
     fitTo(g, 12);
     loadData("basins_main_labels").then(lb => {
       const l = lb.features.find(x => x.properties.id === p.id);
       const c = l ? l.geometry.coordinates : g.coordinates.flat(3).slice(0, 2);
-      selectBasin("main", p.id, { lng: c[0], lat: c[1] });
+      const bll = { lng: c[0], lat: c[1] };
+      if (!window.HFWeather?.take?.(bll, () => selectBasin("main", p.id, bll, true).then(r => ({ name: "אגן " + r.name, polys: r.polys })))) selectBasin("main", p.id, bll);
     });
   }
 }
@@ -2353,9 +2382,10 @@ map.on("click", e => {
   if (poi) return selectPoi(poi.properties, { lng: poi.geometry.coordinates[0], lat: poi.geometry.coordinates[1] });
   // trails are drawn on the map but do not open a card (v66: not relevant to the site for now)
   const str = map.getZoom() >= 11 && q(["streams-hit"])[0];
-  if (str) return selectStream(str.properties, e.lngLat);
+  if (str) return current?.kind === "נחל" && current.name === str.properties.name ? closeCard() : selectStream(str.properties, e.lngLat);
   const b = state.basins && q([`b-${state.basins}-fill`])[0];
-  if (b) return selectBasin(state.basins, b.properties.id, e.lngLat);
+  // tap a basin: choose it. tap it again (or tap beside a chosen stream): let go
+  if (b) return current && (current.kind === "נחל" || (selected.lvl === state.basins && selected.ids[0] === b.properties.id)) ? closeCard() : selectBasin(state.basins, b.properties.id, e.lngLat);
   // empty spot: close an open card; the first few times, remind how to get the forecast
   if (current) return closeCard();
   if (tapHints++ < 2) { const h = $("hint"); h.textContent = "לחיצה ארוכה על המפה: תחזית ונ״צ לנקודה"; h.classList.add("show"); setTimeout(hideHint, 2600); }
@@ -2728,7 +2758,7 @@ function tilesFor(b, z0, z1) {
 }
 // everything besides map tiles that the page needs with no network: data, scripts, fonts for labels, icons
 function offlineExtras() {
-  const urls = ["./", "index.html", "planner.js?v=19", "flood.js?v=11", "weather.js?v=24", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
+  const urls = ["./", "index.html", "planner.js?v=19", "flood.js?v=11", "weather.js?v=25", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
     ...["streams", "basins_main", "basins_main_labels", "basins_sub", "basins_sub_labels", "pois", "trails", "zones", "meet", "parking", "flood"].map(n => `data/${n}.js`)];
   for (const sc of document.querySelectorAll("script[src], link[rel=stylesheet][href]")) urls.push(sc.src || sc.href);
   const st = map.getStyle(), gl = st?.glyphs;
@@ -2807,7 +2837,7 @@ map.on("move", () => { if (!matchMedia("(hover: hover)").matches) showCoords(map
 map.on("load", () => { showCoords(map.getCenter()); document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"); });
 
 // small API for the trip planner (planner.js)
-window.HF = { wxEither, wxStatic, sheetDrag, safeInset, syncQuick, fitPad, map, store, getJSON, $, mobile, hebDate, snapMap, datePill, loadData, buildIndex, parseCoords, SYS_HE, fitTo, closeCard, hideCard, clearSel, basinAt, toggleLayers, alertHint, wazeUrl, gmapsUrl, norm, emptyFC,
+window.HF = { wxEither, wxStatic, sheetDrag, safeInset, syncQuick, fitPad, map, store, getJSON, $, mobile, hebDate, snapMap, datePill, loadData, buildIndex, parseCoords, SYS_HE, fitTo, closeCard, hideCard, clearSel, basinAt, hitAt, pickStream, basinName, selId: () => selected.ids[0], toggleLayers, alertHint, wazeUrl, gmapsUrl, norm, emptyFC,
   hint(msg, ms = 3000) { const h = $("hint"); h.classList.remove("err"); h.textContent = msg; h.classList.add("show"); if (ms) setTimeout(hideHint, ms); },
   hideHint };
 // ---- welcome screen ----
@@ -2845,7 +2875,7 @@ window.HF = { wxEither, wxStatic, sheetDrag, safeInset, syncQuick, fitPad, map, 
 </script>
 <script src="planner.js?v=19"></script>
 <script src="flood.js?v=11"></script>
-<script src="weather.js?v=24"></script>
+<script src="weather.js?v=25"></script>
 <script>document.getElementById("wx-open")?.addEventListener("click", () => window.HFWeather?.open("radar"));</script>
 </body>
 </html>

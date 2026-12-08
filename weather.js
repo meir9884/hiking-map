@@ -408,7 +408,32 @@
         for (const [f, t] of nums) ctx.fillText(t, PAD + f * (W - 2 * PAD), y);
         ctx.textAlign = "left"; ctx.direction = "rtl"; ctx.textAlign = "right"; setF(22, 400); ctx.fillText("מ״מ", R, y + 30); y += 30;
       }
-      if (ptLines.length) {
+      const D = S.tab === "hist" && S.pt && $("wx-pt")?.classList.contains("pt") && S.share;
+      if (D) {
+        const x0 = PAD - 24, cw = W - 2 * x0, ch = D.rows.length > 1, ttl = !S.keep?.name && D.title;
+        const hgt = (ttl ? 62 : 14) + 110 + D.subs.length * 42 + (ch ? 34 + 220 + 50 : 0) + 34;
+        y += 36; ctx.save(); ctx.shadowColor = "rgba(17,24,39,.13)"; ctx.shadowBlur = 34; ctx.shadowOffsetY = 10; ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.roundRect(x0, y, cw, hgt, 38); ctx.fill(); ctx.restore();
+        let yy = y + (ttl ? 62 : 14);
+        if (ttl) { setF(32, 700); ctx.fillStyle = "#1d1d1f"; ctx.fillText(fit(D.title), R, yy); }
+        yy += 110; setF(100, 800); ctx.fillStyle = "#0b6bcb"; ctx.direction = "ltr"; ctx.fillText(D.big, R, yy); const bw = ctx.measureText(D.big).width; ctx.direction = "rtl";
+        setF(30, 500); ctx.fillStyle = "#55555c"; ctx.fillText(D.unit, R - bw - 18, yy);
+        for (const t of D.subs) { yy += 42; setF(26, 400); ctx.fillStyle = "#55555c"; ctx.fillText(fit(t), R, yy); }
+        if (ch) {
+          yy += 34; const cx = PAD, cwid = W - 2 * PAD, H0 = 220, n = D.rows.length, b = cwid / n, mx = Math.max(1, ...D.rows.map(r => r.v || 0));
+          ctx.strokeStyle = "#ece9e0"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx, yy + H0 + 1); ctx.lineTo(cx + cwid, yy + H0 + 1); ctx.stroke();
+          D.rows.forEach((r, k) => {
+            const v = r.v || 0, hh = Math.max(r.v == null ? 3 : v > 0.05 ? 4 : 0, v / mx * H0), x = cx + cwid - (k + 1) * b + b * 0.15, bwid = Math.max(2, b * 0.7);
+            if (hh) { ctx.globalAlpha = r.part ? 0.6 : 1; ctx.fillStyle = r.v == null ? "#e6e3da" : colorOf(v, SCALES[r.month ? "long" : r.hour ? "short" : "mid"]) || "#4aa6e8"; ctx.beginPath(); ctx.roundRect(x, yy + H0 - hh, bwid, hh, Math.min(6, bwid / 2)); ctx.fill(); ctx.globalAlpha = 1; }
+            const every = n <= 8 ? 1 : n <= 31 ? (r.hour ? 6 : 7) : n <= 92 ? 14 : 1;
+            if (k % every === 0 || k === n - 1) {
+              let t; if (r.hour) t = timeLbl(r.d); else { const [yr, m, d] = r.d.split("-").map(Number); t = r.month ? `${m}/${String(yr).slice(2)}` : n <= 8 ? dayLbl(r.d) : `${d}.${m}`; }
+              setF(20, 400); ctx.fillStyle = "#8a8a90"; ctx.textAlign = "center"; ctx.fillText(t, x + bwid / 2, yy + H0 + 32); ctx.textAlign = "right";
+            }
+          });
+          setF(20, 500); ctx.fillStyle = "#8a8a90"; ctx.textAlign = "left"; ctx.fillText(`${mm(mx)} מ״מ`, cx, yy + 4); ctx.textAlign = "right";
+        }
+        y += hgt;
+      } else if (ptLines.length) {
         y += 30; ctx.strokeStyle = "#ebe7dc"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(PAD, y); ctx.lineTo(R, y); ctx.stroke(); y += 14;
         ptLines.forEach((t, i) => { y += i ? 44 : 50; setF(i ? 28 : 34, i ? 400 : 700); ctx.fillStyle = i ? "#55555c" : "#1d1d1f"; ctx.fillText(fit(t), R, y); });
       }
@@ -419,7 +444,7 @@
       const out = document.createElement("canvas"); out.width = W; out.height = y + 40; out.getContext("2d").drawImage(c, 0, 0);
       const blob = await new Promise(r => out.toBlob(r, "image/jpeg", 0.9));
       const title = [kick, S.keep?.name].filter(Boolean).join(" · "), file = new File([blob], kick.replace(/[״ ]/g, "-") + ".jpg", { type: "image/jpeg" });
-      const url = location.href.split("?")[0], text = [title, head, ...ptLines.slice(0, 6), url].filter(Boolean).join("\n");
+      const url = location.href.split("?")[0], text = [title, head, ...(D ? [D.title && !S.keep?.name ? D.title : "", `${D.big} ${D.unit}`, ...D.subs] : ptLines.slice(0, 6)), url].filter(Boolean).join("\n");
       
       if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title, text });
       else if (navigator.share) await navigator.share({ title, text, url });
@@ -618,19 +643,41 @@
     areaSync(); syncFloat();
   }
   // a basin was opened from its card: the mean and the peak of the field that is on the map now, inside the basin
+  // the points that stand for what is chosen: a grid inside a basin, the vertices along a stream ([lat, lng])
+  function keepPts(K) {
+    if (K.pts) return K.pts;
+    const pts = [];
+    if (K.lines?.length) {
+      const all = K.lines.flat(), st = Math.max(1, Math.floor(all.length / 400));
+      for (let i = 0; i < all.length; i += st) pts.push([all[i][1], all[i][0]]);
+    } else if (K.polys?.length) {
+      const rings = K.polys.flatMap(g => g.type === "Polygon" ? g.coordinates : g.coordinates.flat());
+      let x0 = 180, y0 = 90, x1 = -180, y1 = -90; for (const r of rings) for (const [x, y] of r) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      const n = 40, dx = (x1 - x0) / n, dy = (y1 - y0) / n;
+      for (let j = 0; j < n; j++) { const y = y0 + (j + .5) * dy, xs = [];
+        for (const r of rings) for (let i = 0, k = r.length - 1; i < r.length; k = i++) { const a = r[i], b = r[k]; if ((a[1] > y) !== (b[1] > y)) xs.push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])); }
+        xs.sort((a, b) => a - b);
+        for (let i = 0; i < n; i++) { const x = x0 + (i + .5) * dx; let c = 0; for (const q of xs) if (q < x) c++; if (c & 1) pts.push([y, x]); } }
+    }
+    return K.pts = pts;
+  }
+  const agg = (F, vals, pts) => { let sum = 0, cnt = 0, max = 0; for (const [la, lo] of pts) { const v = fSample(F, vals, la, lo); if (v == null) continue; sum += v; cnt++; if (v > max) max = v; } return cnt ? { mean: sum / cnt, max } : null; };
+  const areaWord = K => K.kind === "stream" ? "לאורך הנחל" : "בכל האגן";
+  // the forecast window: the mean and the peak of the field that is on the map now, over the chosen basin / stream
   function areaSync() {
     $("wx-area")?.remove();
-    const pt = $("wx-pt"), K = S.keep, fd = S.field; if (!pt || !K?.polys?.length || !fd || S.tab === "radar") return;
-    const rings = K.polys.flatMap(g => g.type === "Polygon" ? g.coordinates : g.coordinates.flat());
-    let x0 = 180, y0 = 90, x1 = -180, y1 = -90; for (const r of rings) for (const [x, y] of r) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-    const n = 44, dx = (x1 - x0) / n, dy = (y1 - y0) / n; let sum = 0, cnt = 0, max = 0;
-    for (let j = 0; j < n; j++) { const y = y0 + (j + .5) * dy, xs = [];
-      for (const r of rings) for (let i = 0, k = r.length - 1; i < r.length; k = i++) { const a = r[i], b = r[k]; if ((a[1] > y) !== (b[1] > y)) xs.push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])); }
-      xs.sort((a, b) => a - b);
-      for (let i = 0; i < n; i++) { const x = x0 + (i + .5) * dx; let c = 0; for (const q of xs) if (q < x) c++; if (!(c & 1)) continue;
-        const v = fSample(fd.F, fd.vals, y, x); if (v == null) continue; sum += v; cnt++; if (v > max) max = v; } }
-    if (!cnt) return;
-    pt.before(h("div", { id: "wx-area", class: "pt", style: "margin-bottom:8px" }, h("b", {}, K.name), h("div", { class: "sub" }, `ממוצע בכל האגן: ${mm(sum / cnt)} מ״מ · הנקודה הגשומה ביותר: ${mm(max)} מ״מ`)));
+    const pt = $("wx-pt"), K = S.keep, fd = S.field; if (!pt || !K || !fd || S.tab !== "fc") return;
+    const A = keepPts(K).length && agg(fd.F, fd.vals, K.pts); if (!A) return;
+    pt.before(h("div", { id: "wx-area", class: "pt", style: "margin-bottom:8px" }, h("b", {}, K.name), h("div", { class: "sub" }, `ממוצע ${areaWord(K)}: ${mm(A.mean)} מ״מ · הנקודה הגשומה ביותר: ${mm(A.max)} מ״מ`)));
+  }
+  // the heading of the place box: the chosen basin / stream, or for a pin "near X · drains to basin Y"
+  function placeTitle(lat, lng, withName) {
+    const K = S.keep, el = h("div", { style: "font-size:13px;font-weight:600;opacity:.92" });
+    if (K && withName) { el.textContent = K.name; return el; }
+    const c = nearCity(lat, lng); el.textContent = c ? "ליד " + c : "נקודה במפה";
+    if (S.share) S.share.title = el.textContent;
+    HF.basinName?.({ lat, lng }).then(n => { if (!n || S.pt?.lat !== lat) return; el.textContent += ` · מתנקז ל${/^אגן/.test(n) ? "" : "אגן "}${n}`; if (S.share) S.share.title = el.textContent; });
+    return el;
   }
   const gridField = g => ({ kind: "g", g });
   function hideField() { if (map.getLayer("wx-grid")) map.removeLayer("wx-grid"); if (map.getSource("wx-grid")) map.removeSource("wx-grid"); S.field = null; syncFloat(); }
@@ -904,9 +951,11 @@
     areaSync();
     const H = S.hist, box = $("wx-pt"); if (!box || !H.vals || !S.pt) return;
     const { lat, lng } = S.pt, F = H.F;
-    const v = fSample(F, H.vals, lat, lng);
-    if (v == null) { box.className = "warn"; box.replaceChildren("הנקודה מחוץ לאזור שיש לו נתוני גשם."); return; }
-    const rows = (H.rows || []).map(x => ({ d: x.d, hour: x.hour, month: x.month, part: x.part, v: x.v ? fSample(F, x.v, lat, lng) ?? 0 : null }));
+    const K = S.keep, P = K && keepPts(K).length ? K.pts : null;
+    const val = (f, vals) => P ? agg(f, vals, P) : (x => x == null ? null : { mean: x, max: x })(fSample(f, vals, lat, lng));
+    const A = val(F, H.vals), v = A?.mean;
+    if (v == null) { box.className = "warn"; box.replaceChildren(P ? "המקום מחוץ לאזור שיש לו נתוני גשם." : "הנקודה מחוץ לאזור שיש לו נתוני גשם."); return; }
+    const rows = (H.rows || []).map(x => ({ d: x.d, hour: x.hour, month: x.month, part: x.part, v: x.v ? val(F, x.v)?.mean ?? 0 : null }));
     const daysOnly = rows.filter(x => !x.hour && !x.month);
     const wet = daysOnly.filter(x => x.v != null && x.v >= 1);
     const top = daysOnly.filter(x => x.v != null).sort((a, b) => b.v - a.v)[0];
@@ -916,18 +965,21 @@
     if (top && top.v >= 1 && daysOnly.length > 1) parts.push(`הכי גשום: ${dayLbl(top.d)}, ${mm(top.v)} מ״מ`);
     if (lastWet && daysOnly.length > 1) parts.push(`גשם אחרון: ${lastWet.d === ilDate(Date.now()) ? "היום" : dayLbl(lastWet.d)}`);
     const other = h("div", { class: "sub", style: "opacity:.75" });
+    const unit = `מ״מ ${P ? "בממוצע " + areaWord(K) + " · " : ""}${H.src === "radar" ? "לפי המכ״ם" : "לפי המודל"}`;
+    const subs = [P ? `הנקודה הגשומה ביותר: ${mm(A.max)} מ״מ` : "", parts.join(" · ") || (v < 0.5 ? "כמעט לא ירד כאן גשם בתקופה הזו." : "")].filter(Boolean);
+    S.share = { title: K ? K.name : "", big: mm(v), unit, subs, rows };
     box.className = "pt";
     box.replaceChildren(
-      h("button", { class: "x", type: "button", onclick: () => { clearPoint(); render(); } }, "✕"),
-      h("div", { style: "font-size:12px;opacity:.8" }, `${nearCity(lat, lng) ? "ליד " + nearCity(lat, lng) + " · " : ""}${lat.toFixed(3)}, ${lng.toFixed(3)}`),
-      h("div", { class: "big" }, mm(v), h("span", { style: "font-size:15px;font-weight:500" }, ` מ״מ ${H.src === "radar" ? "לפי המכ״ם" : "לפי המודל"}`)),
-      h("div", { class: "sub" }, parts.join(" · ") || (v < 0.5 ? "כמעט לא ירד כאן גשם בתקופה הזו." : "")),
+      h("button", { class: "x", type: "button", onclick: () => { unkeep(true); clearPoint(); render(); } }, "✕"),
+      placeTitle(lat, lng, true),
+      h("div", { class: "big" }, mm(v), h("span", { style: "font-size:15px;font-weight:500" }, " " + unit)),
+      ...subs.map(t => h("div", { class: "sub" }, t)),
       other,
       rows.length > 1 ? barChart(rows, H.scale) : null);
     // the other source, for comparison
     try {
       const o = H.src === "radar" ? await modelCompute(H) : await radarCompute(H);
-      const ov = fSample(o.F, o.vals, lat, lng);
+      const ov = val(o.F, o.vals)?.mean;
       if (ov != null && S.pt?.lat === lat) other.textContent = `${H.src === "radar" ? "לפי המודל" : "לפי המכ״ם"}: ${mm(ov)} מ״מ. ` + (Math.max(v, ov) >= 3 && Math.max(v, ov) / (Math.min(v, ov) + 0.5) > 2 ? "פער גדול: כנראה גשם מקומי, או שהמכ״ם לא רואה טוב את האזור." : "");
     } catch { }
   }
@@ -1137,8 +1189,8 @@
     box.className = "";
     box.replaceChildren(
       h("div", { class: "pt", style: "margin-bottom:8px" },
-        h("button", { class: "x", type: "button", onclick: () => { clearPoint(); render(); } }, "✕"),
-        h("div", { style: "font-size:12px;opacity:.8" }, `${nearCity(lat, lng) ? "ליד " + nearCity(lat, lng) + " · " : ""}${lat.toFixed(3)}, ${lng.toFixed(3)}`),
+        h("button", { class: "x", type: "button", onclick: () => { unkeep(true); clearPoint(); render(); } }, "✕"),
+        (S.share = null, placeTitle(lat, lng, !(S.keep && keepPts(S.keep).length))),
         h("div", { class: "big" }, ok.length ? `${mm(ok[ok.length - 1][1])}–${mm(ok[0][1])}` : "—", h("span", { style: "font-size:15px;font-weight:500" }, " מ״מ השבוע")),
         h("div", { class: "sub" }, tempTxt ? "מקסימום חום לפי המודלים: " + tempTxt : "")),
       h("div", { class: "an" }, ...lines),
@@ -1230,13 +1282,14 @@
   // X = hide the window only; the radar / forecast stays on the map until its quick-bar chip is tapped
   function unkeep(clear) { if (S.keep) { S.keep = null; $("wx-area")?.remove(); if (clear) HF.clearSel(); if (S.open && S.tab === "hist") histFell(S.tok); } }
   // from a stream / basin card: the radar, the rain that fell or the forecast, on that place (its outline stays on the map)
-  function showAt(tab, ll, name, polys) {
-    S.keep = { name, polys };
+  function showAt(tab, ll, name, polys, lines) {
+    S.keep = { kind: lines?.length ? "stream" : "basin", name, polys, lines };
     HF.hideCard(); HF.toggleLayers(false);
     if (!S.open) open(tab); else { window.HFFlood?.minimize?.(); if (tab === "fc") floodOff(); if (S.tab !== tab) setTab(tab); }
     S.min = false; panel.classList.add("open");
     fellOff(); $("wx-fell")?.replaceChildren();
-    if (tab === "radar") sheet(restSheet()); else if (ll) pick(ll);
+    // rain that fell on a basin / along a stream is read over all of it: no pin. The forecast models are for one point
+    if (tab === "radar") sheet(restSheet()); else if (ll) pick(ll, false, tab === "hist" && keepPts(S.keep).length > 0);
     areaSync(); syncFloat(); HF.syncQuick?.();
   }
   function minimize() { if (!S.open) return; unkeep(true); S.min = true; S.hid = false; panel.classList.remove("open"); clearPoint(); syncFloat(); }
@@ -1250,10 +1303,10 @@
   }
   function fellOff() { if (FELL.shown) { FELL.shown = false; window.HFFlood?.hideList?.(); } }
   function clearPoint() { S.pt = null; S.marker?.remove(); S.marker = null; }
-  function pick(ll, fly) {
+  function pick(ll, fly, noPin) {
     S.pt = { lat: ll.lat, lng: ll.lng };
-    S.marker?.remove();
-    S.marker = new maplibregl.Marker({ color: "#111827", scale: 0.7 }).setLngLat([ll.lng, ll.lat]).addTo(map);
+    S.marker?.remove(); S.marker = null;
+    if (!noPin) S.marker = new maplibregl.Marker({ color: "#111827", scale: 0.7 }).setLngLat([ll.lng, ll.lat]).addTo(map);
     if (fly) map.easeTo({ center: [ll.lng, ll.lat], zoom: Math.max(map.getZoom(), 8.5) });
     if (panel.dataset.sheet === "peek") sheet("half");
     if (S.tab === "hist") { if ($("wx-pt")) histPoint(); else render(); $("wx-pt")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
@@ -1339,9 +1392,20 @@
       const low = phone.matches && panel.dataset.sheet === "peek";
       if (S.tab === "radar") { if (phone.matches && !low) { sheet("peek"); syncFloat(); return true; } return false; }
       if (low && S.tab === "fc") return false;
-      const b = pt && HF.basinAt?.(pt, ll);
-      if (b) { const tab = S.tab; b.then(r => { if (S.open && S.tab === tab) showAt(tab, ll, "אגן " + r.name, r.polys); }); return true; }
+      const hit = pt && HF.hitAt?.(pt), K = S.keep, tab = S.tab, live = () => S.open && S.tab === tab;
+      if (hit) {
+        // 1st tap: the basin. 2nd tap, zoomed in on a stream: that stream. another tap on what is chosen: let go
+        if (K && hit.stream && !(K.kind === "stream" && K.name === hit.stream)) { HF.pickStream(hit.stream).then(r => { if (r && live()) showAt(tab, ll, r.name, null, r.lines); }); return true; }
+        if (K && (K.kind === "stream" || HF.selId?.() === hit.basin)) { unkeep(true); clearPoint(); render(); return true; }
+        HF.basinAt(pt, ll)?.then(r => { if (live()) showAt(tab, ll, "אגן " + r.name, r.polys); }); return true;
+      }
       unkeep(true); pick(ll); return true;
+    },
+    // a search result while the rain window is up: its numbers go straight into the window
+    take(ll, get) {
+      if (!S.open || S.min || S.tab === "radar") return false;
+      const tab = S.tab; get().then(r => { if (r && S.open && S.tab === tab) showAt(tab, ll, r.name, r.polys, r.lines); });
+      return true;
     },
   };
 })();
