@@ -105,7 +105,7 @@
   @media (max-width: 640px) {
     .wxp { transition: height .32s cubic-bezier(.2,.8,.2,1), left .32s, right .32s, bottom .32s, border-radius .32s; }
     .wxp[data-sheet="peek"] { height: calc(178px + env(safe-area-inset-bottom)); }
-    .maplibregl-ctrl-bottom-right { bottom: calc(110px + env(safe-area-inset-bottom)); transition: none; padding-bottom: 34px; }
+    .maplibregl-ctrl-bottom-right { bottom: calc(144px + env(safe-area-inset-bottom)); transition: none; }
     .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib { position: absolute; right: 0; bottom: 0; }
     .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib.maplibregl-compact-show { width: max-content; max-width: calc(100vw - 30px); }   /* the credits button changes height when it opens: it must not push the buttons above it */   /* the map buttons keep one fixed place on a phone, whether the bar is up, put away or not there at all */   /* the bar is centred, full width: the map buttons step up above it */
     .wxp.rdr[data-sheet="peek"] { left: 12px; right: 12px; bottom: calc(28px + env(safe-area-inset-bottom)); height: 84px; border-radius: 20px; padding-bottom: 0;
