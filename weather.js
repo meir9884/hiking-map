@@ -1401,6 +1401,8 @@
       }
       unkeep(true); pick(ll); return true;
     },
+    // fetch the live radar pictures ahead of the first time the radar is opened
+    async warm() { const now = Math.floor(Date.now() / 300e3) * 300e3, ts = []; for (let t = now; t >= now - 150 * 60e3; t -= 300e3) ts.push(t); for (let k = 0; k < ts.length; k += 6) await Promise.all(ts.slice(k, k + 6).map(t => preload(radarName(t)))); },
     // a search result while the rain window is up: its numbers go straight into the window
     take(ll, get) {
       if (!S.open || S.min || S.tab === "radar") return false;
