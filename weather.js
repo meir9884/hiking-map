@@ -105,7 +105,8 @@
   @media (max-width: 640px) {
     .wxp { transition: height .32s cubic-bezier(.2,.8,.2,1), left .32s, right .32s, bottom .32s, border-radius .32s; }
     .wxp[data-sheet="peek"] { height: calc(178px + env(safe-area-inset-bottom)); }
-    body:has(#wxp.rdr.open[data-sheet="peek"]) .maplibregl-ctrl-bottom-right { bottom: calc(110px + env(safe-area-inset-bottom)); }   /* the bar is centred, full width: the map buttons step up above it */
+    .maplibregl-ctrl-bottom-right { bottom: calc(110px + env(safe-area-inset-bottom)); transition: none; padding-bottom: 34px; }
+    .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib { position: absolute; right: 0; bottom: 0; }   /* the credits button changes height when it opens: it must not push the buttons above it */   /* the map buttons keep one fixed place on a phone, whether the bar is up, put away or not there at all */   /* the bar is centred, full width: the map buttons step up above it */
     .wxp.rdr[data-sheet="peek"] { left: 12px; right: 12px; bottom: calc(28px + env(safe-area-inset-bottom)); height: 84px; border-radius: 20px; padding-bottom: 0;
                                    background: rgba(255,255,255,.74); box-shadow: 0 4px 18px rgba(17,24,39,.13); }
     .wxp.rdr[data-sheet="peek"] > .tp-h, .wxp.rdr[data-sheet="peek"] > .tabs, .wxp.rdr[data-sheet="peek"] > .tp-b { display: none; }
