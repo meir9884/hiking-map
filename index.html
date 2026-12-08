@@ -486,7 +486,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-3.5-4.2-6-7.3-6-10.5a6 6 0 0 1 12 0c0 3.200-2.500 6.300-6 10.500z" opacity=".55"/><path d="M12 13V5M9 8l3-3 3 3"/></svg>אגן מעל נקודה</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
   <button type="button" id="intro-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.600 9.300a2.500 2.500 0 1 1 3.600 2.300c-.800.500-1.200 1-1.200 1.900M12 17h.01"/></svg>מה אפשר לעשות כאן</button>
-  <div class="ver">גרסה 92</div>
+  <div class="ver">גרסה 93</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -524,7 +524,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     </div>
     <label class="row">חניונים ונקודות מפגש<input type="checkbox" class="sw" id="meet" checked></label>
     <input type="checkbox" id="radar" hidden><button class="btn" id="wx-open" type="button" style="display:none">מזג אוויר: מכ״ם, גשם שירד ותחזית מודלים</button>
-    <label class="row">שמורות ושטחי אש<input type="checkbox" class="sw" id="zones" checked></label>
+    <label class="row" id="row-zones">שמורות ושטחי אש<input type="checkbox" class="sw" id="zones" checked></label>
     <label class="row">נחלים<input type="checkbox" class="sw" id="streams" checked></label>
     <label class="row fl-row" style="display:none">סיכון לשיטפונות (3 ימים)<input type="checkbox" class="sw" id="flood"></label>
     <label class="row">נקודות עניין<input type="checkbox" class="sw" id="pois" checked></label>
@@ -533,7 +533,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <label class="row" id="row-contours">קווי גובה<input type="checkbox" class="sw" id="contours" checked></label>
     <label class="row" id="row-hillshade">הצללת תבליט<input type="checkbox" class="sw" id="hillshade" checked></label>
     <label class="row" id="row-relief">מפת חום של גובה<input type="checkbox" class="sw" id="relief"></label>
-    <div class="relief-lg" id="relief-lg" hidden><i style="background:linear-gradient(to right, #3b2a8c 0.0%, #2f5fc4 7.4%, #2a9d8f 15.6%, #4caf6a 17.7%, #a3cf62 23.9%, #f1e36b 32.1%, #f2a93b 42.4%, #dd5b2c 54.7%, #9c2f2f 71.2%, #f3ede6 100.0%)"></i><div><span>‎-430</span><span>0</span><span>600</span><span>1,300</span><span>2,000 מ׳</span></div><small id="relief-note" hidden>מוסתרת כל עוד מכ״ם, תחזית או שיטפונות מוצגים על המפה.</small></div>
+    <div class="relief-lg" id="relief-lg" hidden><i style="background:linear-gradient(to right, #3b2a8c 0.0%, #2f5fc4 7.4%, #2a9d8f 15.6%, #4caf6a 17.7%, #a3cf62 23.9%, #f1e36b 32.1%, #f2a93b 42.4%, #dd5b2c 54.7%, #9c2f2f 71.2%, #f3ede6 100.0%)"></i><div><span>‎-430</span><span>0</span><span>600</span><span>1,300</span><span>2,000 מ׳</span></div><small id="relief-hides" hidden style="color:var(--muted)">שבילים, דרכי עפר, שמורות ושטחי אש מוסתרים כל עוד מפת החום מוצגת, והנחלים מודגשים.</small><small id="relief-note" hidden>מוסתרת כל עוד מכ״ם, תחזית או שיטפונות מוצגים על המפה.</small></div>
   </section>
   <section>
     <h3>מסלול ואופליין</h3>
@@ -549,7 +549,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
     <div class="credits" id="credits"><b>מקורות המפה והנתונים</b><span id="credits-txt"></span></div>
-    <div class="ver">גרסה 92</div>
+    <div class="ver">גרסה 93</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -795,6 +795,10 @@ map.on("style.load", () => {
   map.addSource("streams", { type: "geojson", data: emptyFC(), attribution: "נחלים ונקודות: OpenStreetMap" });
   // big streams are visible from far away; smaller ones appear as you zoom in (km = length of the named stream)
   const STREAM_ZOOM = ["step", ["zoom"], [">=", ["get", "km"], 30], 9, [">=", ["get", "km"], 15], 10, [">=", ["get", "km"], 7], 11, [">=", ["get", "km"], 3], 12, true];
+  // a dark bed under each stream, shown only together with the elevation colours: the same lines, just cut deeper into the picture
+  map.addLayer({ id: "streams-deep", type: "line", source: "streams", filter: STREAM_ZOOM, layout: { "line-cap": "round", "line-join": "round", visibility: "none" },
+    paint: { "line-color": "#06224f", "line-opacity": 0.9,
+             "line-width": ["interpolate", ["linear"], ["zoom"], 7, ["case", [">=", ["get", "km"], 40], 3.4, 1.7], 11, ["case", [">=", ["get", "km"], 20], 5, 3.1], 15, ["case", [">=", ["get", "km"], 20], 7.4, 5.2]] } }, firstSymbol);
   map.addLayer({ id: "streams-line", type: "line", source: "streams", filter: STREAM_ZOOM, layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": "#3b8fd9", "line-opacity": 0.85,
              "line-width": ["interpolate", ["linear"], ["zoom"], 7, ["case", [">=", ["get", "km"], 40], 1.4, 0.5], 11, ["case", [">=", ["get", "km"], 20], 2, 1], 15, ["case", [">=", ["get", "km"], 20], 3.2, 2]] } }, firstSymbol);
@@ -2057,6 +2061,26 @@ function reliefSync() {
   const want = $("relief").checked, busy = !!window.HFWeather?.isOpen() || $("flood").checked || !!window.HFFlood?.on;
   setVis("relief", want && !busy && !["ihm", "otm"].includes(state.base));
   $("relief-lg").hidden = !want; $("relief-note").hidden = !(want && busy);
+  heatSync(want && !busy && !["ihm", "otm"].includes(state.base));
+}
+// while the elevation colours are on the map, everything drawn over the ground gives way to them: marked trails, footpaths and dirt tracks,
+// reserves and firing zones. The switches keep their state and everything returns when the colours go. Streams stay, drawn stronger.
+const HEAT_STREAM_W = ["interpolate", ["linear"], ["zoom"], 7, ["case", [">=", ["get", "km"], 40], 1.9, 0.8], 11, ["case", [">=", ["get", "km"], 20], 2.7, 1.5], 15, ["case", [">=", ["get", "km"], 20], 4.2, 2.8]];
+let heatWas = false;
+function heatSync(heat) {
+  const vec = isVec(), out = state.base === "outdoor" || state.base === "white", hike = state.base !== "roads", topo = state.base === "white";
+  for (const id of ["paths-track", "paths-foot"]) setVis(id, vec && hike && !heat && $("paths").checked);
+  for (const id of OUT_HIDE) setVis(id, vec && !out && !heat);
+  for (const id of ["trails-casing", "trails-line", "trails-int", "trails-hit", "trails-label"]) setVis(id, hike && !heat && $("trails").checked);
+  for (const id of ["zones-fill", "zones-line", "zones-label"]) setVis(id, !heat && ($("zones").checked || topo));
+  for (const id of ["zones-band", "zones-band2", "zones-edge"]) setVis(id, !heat && topo);
+  $("row-trails").classList.toggle("off", !hike || heat); $("row-paths").classList.toggle("off", !vec || !hike || heat); $("row-zones").classList.toggle("off", heat);
+  $("relief-hides").hidden = !heat;
+  setVis("streams-deep", heat && $("streams").checked);
+  if (heat && map.getLayer("streams-line")) {
+    map.setPaintProperty("streams-line", "line-color", "#7cc6ff"); map.setPaintProperty("streams-line", "line-opacity", 1); map.setPaintProperty("streams-line", "line-width", HEAT_STREAM_W);
+  } else if (heatWas) { lookOn = null; applyLook(state.base); }   // back to the stream colours of the chosen map
+  heatWas = heat;
 }
 function setVis(id, on) { if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none"); }
 // "מפורטת": the vector map restyled like a printed hiking map (strong relief, pale ground, dashed paths)
@@ -2174,21 +2198,16 @@ function applyLayers() {
   applyLook(state.base);
   for (const id of vectorLayerIds) setVis(id, vec && !(out && OUT_HIDE.includes(id)) && !ALWAYS_HIDE.includes(id));
   const hike = state.base !== "roads";   // the road map stays clean: no trails, dirt tracks or contours
-  for (const id of ["paths-track", "paths-foot"]) setVis(id, vec && hike && $("paths").checked);
-  $("row-paths").classList.toggle("off", !vec);
   setVis("r-ihm", state.base === "ihm"); setVis("r-otm", state.base === "otm");
   setVis("hillshade", vec && $("hillshade").checked);
-  reliefSync();
   const topo = state.base === "white", cOn = vec && hike && $("contours").checked;
   setVis("contours", cOn && !topo); setVis("contour-labels", cOn && !topo); setVis("c25", cOn && topo); setVis("c25-labels", cOn && topo);
   $("row-contours").classList.toggle("off", !vec); $("row-hillshade").classList.toggle("off", !vec);
   for (const id of ["streams-line", "streams-hit", "streams-label"]) setVis(id, $("streams").checked);
+  reliefSync();   // also trails, footpaths and zones: they depend on whether the elevation colours are showing
   setVis("pois", $("pois").checked);
   setVis("meet", $("meet").checked); setVis("parking", vec && $("meet").checked); setVis("plots", $("meet").checked);
-  for (const id of ["trails-casing", "trails-line", "trails-int", "trails-hit", "trails-label"]) setVis(id, hike && $("trails").checked);
-  for (const id of ["row-trails", "row-paths", "row-contours"]) $(id)?.classList.toggle("off", !hike);
-  for (const id of ["zones-fill", "zones-line", "zones-label"]) setVis(id, $("zones").checked || topo);
-  for (const id of ["zones-band", "zones-band2", "zones-edge"]) setVis(id, topo);
+  $("row-contours").classList.toggle("off", !vec || !hike);
   radarToggle($("radar").checked);
   setVis("grid-lines", $("grid").checked || topo); setVis("grid-labels", $("grid").checked || topo);
   for (const l of LEVELS) for (const s of ["-fill", "-line", "-label"]) setVis(`b-${l}${s}`, l === state.basins);
