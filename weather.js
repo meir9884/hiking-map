@@ -40,7 +40,7 @@
   .wxp .tabs { margin: 0 16px 10px; }
   .wxp .ctl { display: flex; align-items: center; gap: 8px; margin: 2px 0 8px; }
   .wxp .ctl input[type=range] { flex: 1; min-width: 0; accent-color: var(--water); }
-  .wxp input[type=range], .wx-fl input[type=range], .wx-fl .ends { direction: rtl; }   /* time runs right to left, like the page: the early end on the right (the user's choice, v87) */
+  .wxp input[type=range], .wx-fl input[type=range], .wx-fl .ends { direction: ltr; }   /* time runs left to right everywhere: the earliest on the left, the latest on the right (the user's final choice, v94) */
   .wxp .tm { font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 600; min-width: 8.5em; text-align: center; }
   .wxp .tm small { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }
   .wxp .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 8px; }
