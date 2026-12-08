@@ -275,6 +275,7 @@
   function satHide() { satTok++; satStatus(""); for (const id of [SAT_ID + "-edge", SAT_ID, SAT_ID + "-zone"]) { if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); } }
   const radarName = t => { const p = ilParts(t); return `${RADAR}${p.y}${pad(p.m)}${pad(p.d)}${pad(p.H)}${pad(p.M)}_0.png`; };
   const cache = new Map();   // url -> Promise<boolean> (image exists)
+  let slow = 0;              // pictures that were given up on because the connection was too slow
   const preload = url => {
     // a picture that is not there yet (or a request the phone froze in the background) must not be remembered:
     // only a picture that really loaded stays in the cache, and nothing waits longer than 9 seconds
@@ -282,7 +283,7 @@
       const p = new Promise(res => {
         const im = new Image(); let done = false;
         const fin = v => { if (done) return; done = true; clearTimeout(tm); if (!v && cache.get(url) === p) cache.delete(url); res(v); };
-        const tm = setTimeout(() => fin(false), 9000);
+        const tm = setTimeout(() => { slow++; fin(false); }, 12000);
         im.onload = () => fin(im.naturalWidth > 0); im.onerror = () => fin(false); im.src = url;
       });
       cache.set(url, p);
@@ -305,13 +306,16 @@
     }
     if (!quiet) radarStatus(h("span", {}, SPIN(), " טוען תמונות מכ״ם…"));
     // load in small batches so the first frames show quickly
-    const ok = new Array(times.length).fill(null);
+    const ok = new Array(times.length).fill(null), slow0 = slow;
     let shown = false;
-    for (let k = 0; k < times.length; k += 8) {
-      const part = times.slice(k, k + 8);
+    // "now" starts from the newest pictures, so the current one is on the map first; a chosen time starts from its beginning
+    const starts = []; for (let k = 0; k < times.length; k += 8) starts.push(k);
+    if (R.mode === "live") { starts.length = 0; for (let e = times.length; e > 0; e -= 8) starts.push(Math.max(0, e - 8)); }
+    for (const k of starts) {
+      const part = times.slice(k, Math.min(times.length, k + 8)).filter((t, n) => ok[k + n] === null);
       const res = await Promise.all(part.map(t => preload(radarName(t))));
       if (tok !== R.token) return;
-      res.forEach((v, n) => ok[k + n] = v);
+      part.forEach((t, n) => ok[times.indexOf(t)] = res[n]);
       if (R.mode !== "live" && !shown && res.some(Boolean)) {
         shown = true; R.frames = times.filter((t, n) => ok[n]); radarUI(); radarShow(0);
       }
@@ -327,6 +331,8 @@
     radarUI();
     radarShow(R.mode === "live" ? R.frames.length - 1 : Math.min(R.i, R.frames.length - 1));
     radarStatus("");
+    // some pictures were too slow to arrive: fetch the missing ones again in a moment, quietly
+    if (slow > slow0 && !quiet) setTimeout(() => { if (tok === R.token && S.open && S.tab === "radar" && !R.play) radarLoad(true); }, 6000);
   }
   function radarShow(i) {
     const R = S.radar, t = R.frames[i]; if (t == null) return;
@@ -504,7 +510,9 @@
     // folded: beside the bar. half open: just above the sheet (measured once the sheet has settled). full: the sheet covers the map
     const half = shown && panel.dataset.sheet === "half" && phone.matches;
     clearTimeout(lgfT); lgf.style.bottom = "";
-    if (on && half) lgfT = setTimeout(() => { if (panel.dataset.sheet !== "half" || !panel.classList.contains("open")) return; lgf.style.bottom = (innerHeight - panel.getBoundingClientRect().top + 10) + "px"; lgf.classList.add("on"); }, 380);
+    if (on && half) lgfT = setTimeout(() => { if (panel.dataset.sheet !== "half" || !panel.classList.contains("open")) return; const full = panel.querySelector(".tp-b .lg")?.getBoundingClientRect();
+      if (full && full.height && full.top < innerHeight - 6 && full.bottom > panel.getBoundingClientRect().top) return;   // the full colour key of the sheet is on screen: one is enough
+      lgf.style.bottom = (innerHeight - panel.getBoundingClientRect().top + 10) + "px"; lgf.classList.add("on"); }, 380);
     lgf.classList.toggle("on", on && (!shown || panel.dataset.sheet === "peek"));
     lgf.classList.toggle("low", on && !shown);
   }
@@ -1227,6 +1235,8 @@
   const floats = () => S.tab === "radar" || S.tab === "fc";   // these two rest as a small floating bar on a phone
   const restSheet = () => phone.matches ? (floats() ? "peek" : "half") : "full";   // the radar rests as the floating bar
   // phones: the sheet follows the finger and settles on the nearest stop; pulled below the lowest stop it hides (the layer stays)
+  panel.addEventListener("scroll", () => { if (panel.dataset.sheet === "half") syncFloat(); }, { capture: true, passive: true });
+  panel.addEventListener("transitionend", e => { if (e.target === panel && panel.dataset.sheet === "half") syncFloat(); });   // the sheet has settled: look again
   HF.sheetDrag(panel, { get: () => panel.dataset.sheet || "half", set: sheet, scroller: () => panel.querySelector(".tp-b"),
     dismiss: () => { minimize(); HF.syncQuick(); },
     stops: () => { const i = HF.safeInset(); return { peek: floats() ? 84 : 178 + i.bottom, half: innerHeight * .46, full: innerHeight - 70 - i.top }; } });
