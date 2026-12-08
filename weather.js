@@ -131,9 +131,12 @@
     .wx-fl input[type=range]::-moz-range-thumb { width: 5px; height: 15px; border-radius: 4px; background: var(--water); border: 1.5px solid #fff; box-shadow: 0 1px 3px rgba(17,24,39,.28); }
     .wx-fl .ends { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: -3px; }
     /* the rain-rate key: a hairline strip on the right edge, above the map buttons */
-    #wx-lgf.on { display: flex; align-items: stretch; gap: 3px; position: absolute; z-index: 4; right: 15px; bottom: calc(248px + env(safe-area-inset-bottom)); padding: 5px 4px; border-radius: 9px; font-size: 8.5px; line-height: 1; color: var(--muted);
-                 background: rgba(255,255,255,.62); font-variant-numeric: tabular-nums; direction: ltr; pointer-events: none; }
-    #card.open ~ #wx-lgf.on { display: none; }   /* a place card is up: the legend would sit on top of it */
+    /* the small rain key is one of the map's own buttons column (top of it): same right edge, same white card, and it moves with them */
+    #wx-lgf.on { display: flex; align-items: stretch; justify-content: center; gap: 3px; box-sizing: border-box; min-width: 29px; padding: 6px 4px; border-radius: 12px; font-size: 8.5px; line-height: 1; color: var(--muted);
+                 background: #fff; box-shadow: var(--shadow); font-variant-numeric: tabular-nums; direction: ltr; pointer-events: none; }
+    #wx-lgf.on.up { position: fixed; z-index: 4; right: 10px; margin: 0; }   /* sheet half open: the buttons are under it, the key sits just above the sheet */
+    body:has(#card.open) #wx-lgf.on { display: none; }   /* a place card is up */
+    body:has(#wxp.open:not(.rdr)[data-sheet="peek"]) .maplibregl-ctrl-bottom-right { bottom: calc(184px + env(safe-area-inset-bottom)); }   /* folded sheet: the buttons stand on it */
     #wx-lgf .st { display: flex; flex-direction: column-reverse; width: 4px; height: 96px; border-radius: 3px; overflow: hidden; }
     #wx-lgf .st span { flex: 1; }
     #wx-lgf .nm { display: flex; flex-direction: column-reverse; justify-content: space-between; text-align: right; }
@@ -498,9 +501,10 @@
     $("wx-b1").textContent = day ? "כל השבוע" : shortDay(list[list.length - 1].t0);
   }
   // tiny rain-rate key next to the floating bar (the full legend is in the sheet)
-  const lgf = h("div", { id: "wx-lgf", class: "glass" }, h("div", { class: "st" }, ...RADAR_SCALE.map(x => h("span", { style: `background:${x[1]}` }))),
+  const lgf = h("div", { id: "wx-lgf", class: "maplibregl-ctrl" }, h("div", { class: "st" }, ...RADAR_SCALE.map(x => h("span", { style: `background:${x[1]}` }))),
     h("div", { class: "nm" }, ...["0.1", "2", "13", "50", "מ״מ"].map(t => h("span", {}, t))));
-  document.body.append(lgf);
+  const lgfHome = () => { const c = document.querySelector(".maplibregl-ctrl-bottom-right"); if (c && c.firstChild !== lgf) c.prepend(lgf); else if (!c && !lgf.parentNode) document.body.append(lgf); };
+  lgfHome();
   let lgfT = 0;
   function syncFloat() {
     // radar: mm per hour; rain that fell / forecast: the scale of the field that is on the map now (it changes with the period)
@@ -509,10 +513,10 @@
     if (sc) { const f = v => v >= 1000 ? (v / 1000) + "k" : String(v); lgf.lastChild.replaceChildren(...[f(sc[0]), f(sc[4]), f(sc[8]), f(sc[13]), "מ״מ"].map(t => h("span", {}, t))); }
     // folded: beside the bar. half open: just above the sheet (measured once the sheet has settled). full: the sheet covers the map
     const half = shown && panel.dataset.sheet === "half" && phone.matches;
-    clearTimeout(lgfT); lgf.style.bottom = "";
+    lgfHome(); clearTimeout(lgfT); lgf.style.bottom = ""; lgf.classList.remove("up");
     if (on && half) lgfT = setTimeout(() => { if (panel.dataset.sheet !== "half" || !panel.classList.contains("open")) return; const full = panel.querySelector(".tp-b .lg")?.getBoundingClientRect();
       if (full && full.height && full.top < innerHeight - 6 && full.bottom > panel.getBoundingClientRect().top) return;   // the full colour key of the sheet is on screen: one is enough
-      lgf.style.bottom = (innerHeight - panel.getBoundingClientRect().top + 10) + "px"; lgf.classList.add("on"); }, 380);
+      lgf.style.bottom = (innerHeight - panel.getBoundingClientRect().top + 10) + "px"; lgf.classList.add("on", "up"); }, 380);
     lgf.classList.toggle("on", on && (!shown || panel.dataset.sheet === "peek"));
     lgf.classList.toggle("low", on && !shown);
   }
