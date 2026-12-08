@@ -138,9 +138,18 @@
     if (panel) return panel;
     panel = el("aside", "card glass fl-panel"); panel.id = "flood-panel"; panel.dataset.sheet = "half";
     // phones: drag the sheet up to see the whole list, down to shrink / hide it (the lines stay on the map)
-    window.HF?.sheetDrag?.(panel, { get: () => panel.dataset.sheet || "half", set: n => { panel.dataset.sheet = n; }, scroller: () => panel,
+    window.HF?.sheetDrag?.(panel, { get: () => panel.dataset.sheet || "half", set: n => { panel.dataset.sheet = n; }, scroller: () => body,
       dismiss: () => { minimize(); window.HF?.syncQuick?.(); },
       stops: () => ({ half: innerHeight * .46, full: innerHeight - 70 - window.HF.safeInset().top - window.HF.safeInset().bottom }) });
+    // the title and the tabs stay put and only the list under them scrolls, so nothing ever runs behind the header and it needs no solid colour of its own.
+    // every render appends straight to the panel; whatever is not the header is moved into the scrolling part right after.
+    const body = el("div", "fl-scroll");
+    new MutationObserver(() => {
+      const kids = [...panel.children], fresh = !kids.includes(body);
+      const rest = kids.filter(k => k !== body && !k.classList.contains("fl-top"));
+      if (fresh) { body.replaceChildren(...rest); panel.append(body); body.scrollTop = 0; }
+      else if (rest.length) body.append(...rest);
+    }).observe(panel, { childList: true });
     document.body.append(panel);
     return panel;
   }

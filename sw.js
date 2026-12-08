@@ -1,7 +1,7 @@
 // Offline support: app shell + data are cached as they are used; map tiles are cached cache-first
 // (the page's "save area" button fills the same tile cache ahead of a trip).
-const SHELL = "hf-shell-v91", TILES = "hf-tiles", DATA = "hf-data";   // DATA and TILES survive app updates
-const PRECACHE = ["./", "index.html", "planner.js?v=20", "flood.js?v=12", "weather.js?v=35", "data/wxgrid.json", "manifest.webmanifest", "icon.png"];
+const SHELL = "hf-shell-v92", TILES = "hf-tiles", DATA = "hf-data";   // DATA and TILES survive app updates
+const PRECACHE = ["./", "index.html", "planner.js?v=20", "flood.js?v=13", "weather.js?v=35", "data/wxgrid.json", "manifest.webmanifest", "icon.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
