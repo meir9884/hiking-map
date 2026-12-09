@@ -623,10 +623,11 @@
     const [[w0, n0], [e0], , [, s0]] = [F.corners[0], F.corners[1], F.corners[2], F.corners[3]];
     return [(lon - w0) / (e0 - w0) * F.w, (mercY(n0) - mercY(lat)) / (mercY(n0) - mercY(s0)) * F.h];
   }
-  function fSample(F, vals, lat, lon) {
+  function fSample(F, vals, lat, lon, smooth = true) {
     if (F.kind === "g") return sample(F.g, vals, lat, lon);
     const [x, y] = rasterXY(F, lat, lon).map(Math.floor);
-    if (x < 1 || y < 1 || x >= F.w - 1 || y >= F.h - 1) return null;
+    if (x < 0 || y < 0 || x >= F.w || y >= F.h) return null;
+    if (!smooth || x === 0 || y === 0 || x === F.w - 1 || y === F.h - 1) return vals[y * F.w + x];
     let s = 0;   // 3×3 pixels, about 2 km
     for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) s += vals[(y + j) * F.w + x + i];
     return s / 9;
@@ -674,7 +675,7 @@
     }
     return K.pts = pts;
   }
-  const agg = (F, vals, pts) => { let sum = 0, cnt = 0, max = 0; for (const [la, lo] of pts) { const v = fSample(F, vals, la, lo); if (v == null) continue; sum += v; cnt++; if (v > max) max = v; } return cnt ? { mean: sum / cnt, max } : null; };
+  const agg = (F, vals, pts, smooth = true) => { let sum = 0, cnt = 0, max = 0; for (const [la, lo] of pts) { const v = fSample(F, vals, la, lo, smooth); if (v == null) continue; sum += v; cnt++; if (v > max) max = v; } return cnt ? { mean: sum / cnt, max } : null; };
   const areaWord = K => K.kind === "stream" ? "לאורך הנחל" : "בכל האגן";
   // the forecast window: the mean and the peak of the field that is on the map now, over the chosen basin / stream
   function areaSync() {
@@ -787,7 +788,9 @@
     const key = path + "|" + (stamp || "");
     if (!rdFiles.has(key)) {
       rdFiles.set(key, (async () => {
-        const buf = new Uint8Array(await (await fetch(RD + path + (stamp ? "?t=" + stamp : ""))).arrayBuffer());
+        const res = await fetch(RD + path + (stamp ? "?t=" + stamp : ""));
+        if (!res.ok) throw new Error(`Radar file ${path}: HTTP ${res.status}`);
+        const buf = new Uint8Array(await res.arrayBuffer());
         const dv = new DataView(buf.buffer); let p = 8, w = 0, h = 0; const parts = [];
         while (p < buf.length) { const ln = dv.getUint32(p), typ = String.fromCharCode(...buf.subarray(p + 4, p + 8)); if (typ === "IHDR") { w = dv.getUint32(p + 8); h = dv.getUint32(p + 12); } if (typ === "IDAT") parts.push(buf.subarray(p + 8, p + 8 + ln)); p += 12 + ln; }
         const raw = new Uint8Array(await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
@@ -808,19 +811,63 @@
     }
     return rdFiles.get(key);
   }
+  // calv=1 stored the radar multiplied by a fixed distance prior, even without gauges.
+  // Undo only that known prior where no gauges were used. Gauge-adjusted pixels cannot
+  // be recovered by division: those rows also contain a spatial ratio and residual.
+  const legacyPriorCache = new Map();
+  function undoLegacyRadarPrior(F, vals) {
+    const key = JSON.stringify([F.w, F.h, F.corners]);
+    if (!legacyPriorCache.has(key)) {
+      const [[w, n], [e], , [, s]] = F.corners;
+      const yN = mercY(n), yS = mercY(s), factors = new Float32Array(vals.length);
+      for (let y = 0; y < F.h; y++) {
+        const lat = latOf(yN - (y + .5) / F.h * (yN - yS));
+        const lngScale = 111.2 * Math.cos((lat + 32.007) * Math.PI / 360);
+        for (let x = 0; x < F.w; x++) {
+          const lon = w + (x + .5) / F.w * (e - w);
+          const km = Math.hypot((lat - 32.007) * 111.2, (lon - 34.815) * lngScale);
+          factors[y * F.w + x] = Math.min(7, 3 * (1 + Math.max(0, km - 70) / 80));
+        }
+      }
+      legacyPriorCache.set(key, factors);
+    }
+    const factors = legacyPriorCache.get(key);
+    return vals.map((v, i) => v / factors[i]);
+  }
+  function radarBasis(rows) {
+    const modes = new Set(rows.filter(r => r.v).map(r => r.mode));
+    if (modes.has("mixed") || (modes.has("gauges") && modes.has("radar"))) return "mixed";
+    if (modes.has("gauges")) return "gauges";
+    if (modes.has("radar")) return "radar";
+    return "unknown";
+  }
+  const radarLabel = mode => ({
+    radar: "אומדן מכ״ם ללא תיקון מדי גשם",
+    gauges: "אומדן מכ״ם משולב מדי גשם",
+    mixed: "אומדן מכ״ם · מדי גשם בחלק מהתקופה",
+    unknown: "נתוני מכ״ם"
+  })[mode] || "נתוני מכ״ם";
   const hourT = name => ilTime(`${name.slice(0, 4)}-${name.slice(4, 6)}-${name.slice(6, 8)}`, `${name.slice(8, 10)}:00`);
   async function radarCompute(H) {
     const ix = await rdIndex(), n = ix.w * ix.h, F = { kind: "r", w: ix.w, h: ix.h, corners: ix.corners }, today = ilDate(Date.now());
     const partial = new Set(ix.partial || []), stamp = ix.updated;
-    const hourFile = name => rdFile(`h/${name}.png`, ix.units.h, partial.has(name) ? stamp : "");
+    if (ix.calv !== 1) throw new Error("Unknown radar calibration format");
+    const read = async (path, unit, mode, tag) => {
+      const v = await rdFile(path, unit, tag);
+      return ix.calv === 1 && mode === "radar" ? undoLegacyRadarPrior(F, v) : v;
+    };
+    const modeForHour = name => ix.gauged?.[name] > 0 ? "gauges" : "radar";
+    const modeForDay = day => ix.dayg?.[day] >= 24 ? "gauges" : ix.dayg?.[day] > 0 ? "mixed" : "radar";
+    const hourFile = name => read(`h/${name}.png`, ix.units.h, modeForHour(name), stamp);
+    const hourRow = async nm => ({ d: hourT(nm), hour: true, part: partial.has(nm), mode: modeForHour(nm), v: await hourFile(nm) });
     if (["1h", "3h", "24h"].includes(H.period)) {
       const want = { "1h": 1, "3h": 3, "24h": 24 }[H.period];
       const done = ix.hours.filter(x => !partial.has(x)), names = [...done.slice(-want), ...ix.hours.filter(x => partial.has(x) && x > (done[done.length - 1] || ""))];
       if (!names.length) throw new Error("no radar hours");
-      const rows = await Promise.all(names.map(async nm => ({ d: hourT(nm), hour: true, part: partial.has(nm), v: await hourFile(nm) })));
+      const rows = await Promise.all(names.map(hourRow));
       const t0 = hourT(names[0]), last = names[names.length - 1];
       const end = partial.has(last) ? Math.min(Date.now(), hourT(last) + 3600e3) : hourT(last) + 3600e3;
-      return { F, vals: sumArrays(rows, n), rows, scale: SCALES.short, info: `${fullLbl(t0).split(" · ")[0]} ${timeLbl(t0)} עד ${timeLbl(end)}` + (Date.now() - end > 40 * 60e3 ? ` (העדכון האחרון לפני ${Math.round((Date.now() - end) / 60e3)} דק׳)` : "") };
+      return { F, vals: sumArrays(rows, n), rows, basis: radarBasis(rows), scale: SCALES.short, info: `${fullLbl(t0).split(" · ")[0]} ${timeLbl(t0)} עד ${timeLbl(end)}` + (Date.now() - end > 40 * 60e3 ? ` (העדכון האחרון לפני ${Math.round((Date.now() - end) / 60e3)} דק׳)` : "") };
     }
     let from, to;
     if (H.period === "3d") { from = addDays(today, -2); to = today; } else [from, to] = periodRange(H);
@@ -829,34 +876,44 @@
     const list = []; for (let d = from; d <= to; d = addDays(d, 1)) list.push(d);
     // whole months that are complete come from the month file
     const dim = m => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).getUTCDate();
-    const fullMonth = new Set(Object.entries(ix.months || {}).filter(([m, c]) => c === dim(m) && `${m}-01` >= from && `${m}-${dim(m)}` <= to).map(([m]) => m));
+    // A monthly total is invertible only if every constituent day used one basis.
+    const months = new Map();
+    for (const [m, c] of Object.entries(ix.months || {})) {
+      if (c !== dim(m) || `${m}-01` < from || `${m}-${dim(m)}` > to) continue;
+      const modes = new Set(list.filter(d => d.startsWith(m)).map(modeForDay));
+      if (modes.size === 1 && !modes.has("mixed")) months.set(m, [...modes][0]);
+    }
     const long = list.length > 62;
     const rows = []; let missing = 0;
-    await Promise.all([...fullMonth].map(m => rdFile(`m/${m}.png`, ix.units.m)));
-    for (const m of fullMonth) rows.push({ d: m, month: true, v: await rdFile(`m/${m}.png`, ix.units.m) });
-    const dayRows = await Promise.all(list.filter(d => !fullMonth.has(d.slice(0, 7))).map(async d => {
-      if (days.has(d)) return { d, v: await rdFile(`d/${d}.png`, ix.units.d) };
-      const hs = hoursBy.get(d);
-      if (hs?.length) { const hv = await Promise.all(hs.map(hourFile)); return { d, v: sumArrays(hv.map(v => ({ v })), n), part: d === today || hs.length < 24 }; }
+    const monthRows = await Promise.all([...months].map(async ([m, mode]) =>
+      ({ d: m, month: true, mode, v: await read(`m/${m}.png`, ix.units.m, mode, stamp) })));
+    rows.push(...monthRows);
+    const dayRows = await Promise.all(list.filter(d => !months.has(d.slice(0, 7))).map(async d => {
+      // A partially gauged legacy day already combines the two bases. When all
+      // hourly files still exist, undo the prior on only the ungauged hours.
+      const hs = hoursBy.get(d), mode = modeForDay(d);
+      if (days.has(d) && mode === "mixed" && hs?.length !== 24) return { d, v: null };
+      if (days.has(d) && mode !== "mixed") {
+        return { d, mode, v: await read(`d/${d}.png`, ix.units.d, mode, stamp) };
+      }
+      if (hs?.length) {
+        const hr = await Promise.all(hs.map(hourRow));
+        return { d, mode: radarBasis(hr), v: sumArrays(hr, n), part: d === today || hs.length < 24 || hr.some(r => r.part) };
+      }
       return { d, v: null };
     }));
     for (const r of dayRows) { if (!r.v) missing++; rows.push(r); }
     rows.sort((a, b) => a.d < b.d ? -1 : 1);
+    if (!rows.some(r => r.v)) throw new Error("No usable radar data for period");
     const vals = sumArrays(rows, n);
     const first = ix.days[0];
-    return { F, vals, rows: long ? byMonthArr(rows, n) : rows.filter(r => !r.month), scale: scaleFor(list.length),
+    return { F, vals, rows: long ? byMonthArr(rows, n) : rows, basis: radarBasis(rows), scale: scaleFor(list.length),
       info: `${dayLbl(from)} עד ${to === today ? "היום" : dayLbl(to)} · ${list.length} ימים` + (missing ? ` · אין עדיין נתוני מכ״ם ל-${missing} ימים${first && first > from ? ` (הארכיון מתחיל ב-${dayLbl(first)} ונבנה אחורה)` : ""}` : "") };
   }
   const byMonthArr = (rows, n) => { const m = new Map(); for (const r of rows) { const k = r.d.slice(0, 7); if (!m.has(k)) m.set(k, []); m.get(k).push(r); } return [...m].map(([k, rs]) => ({ d: k, month: true, v: rs.every(r => !r.v) ? null : sumArrays(rs, n) })); };
 
-  const SOURCES = [["radar", "לפי המכ״ם"], ["model", "לפי מודל"]];
+  const SOURCES = [["radar", "אומדן מכ״ם"], ["model", "לפי מודל"]];
   const PERIODS = [["1h", "שעה"], ["3h", "3 שעות"], ["24h", "24 שעות"], ["3d", "3 ימים"], ["7d", "שבוע"], ["30d", "חודש"], ["season", "מתחילת העונה"], ["365d", "שנה"], ["custom", "תאריכים…"]];
-  async function histCompute() {
-    const H = S.hist;
-    const r = H.src === "model" ? await modelCompute(H) : await radarCompute(H);
-    Object.assign(H, r);
-    return H;
-  }
   const landMask = new Map();
   async function inlandIdx(F) {   // which values are inside Israel (for the averages)
     const g = await loadGrid();
@@ -885,14 +942,18 @@
     const box = h("div", {}, h("div", { class: "empty" }, SPIN(), H.src === "radar" ? " מחבר את תמונות המכ״ם…" : " מחשב כמה גשם ירד…"));
     body.append(box);
     const tok = S.tok = (S.tok || 0) + 1;
-    try { await histCompute(); } catch (e) {
+    const request = { ...H };
+    let result;
+    try { result = request.src === "model" ? await modelCompute(request) : await radarCompute(request); } catch (e) {
       console.warn(e); if (tok !== S.tok) return;
       box.replaceChildren(h("div", { class: "warn" }, H.src === "radar" ? "נתוני המכ״ם המחוברים עוד לא זמינים (או שאין חיבור). אפשר לעבור ל״לפי מודל״." : "לא הצלחתי להביא נתוני גשם. בדקו את החיבור ונסו שוב."));
       return;
     }
     if (tok !== S.tok || S.tab !== "hist") return;
+    Object.assign(H, result);
     showField(H.F, H.vals, H.scale);
     const land = await inlandIdx(H.F);
+    if (tok !== S.tok || S.tab !== "hist") return;
     let sum = 0, mx = -1, mxI = -1;
     for (const i of land) { const v = H.vals[i]; sum += v; if (v > mx) { mx = v; mxI = i; } }
     const avg = sum / (land.length || 1);
@@ -914,7 +975,7 @@
         h("span", {}, n), h("span", { class: "bar", style: `width:${Math.max(1, v / cmax * 100)}%;background:${colorOf(v, H.scale) || "#d1d5db"}` }), h("span", { class: "v" }, mm(v)))))),
       H.src === "radar"
         ? h("div", { class: "src" }, "מחובר מתמונות ", h("a", { href: "https://ims.gov.il/he/RadarSatellite", target: "_blank", rel: "noopener" }, "מכ״ם השירות המטאורולוגי"),
-            ": כל 5 דקות, בערך 600 מטר לנקודה. המכ״ם לבדו מראה בערך שליש מהגשם שיורד, ולכן הסכומים מתוקנים: לפי המרחק מהמכ״ם, ומ-7.12.2026 גם לפי מדי הגשם של השירות המטאורולוגי (כ-80 תחנות, כל 10 דקות). ליד תחנה המספר קרוב למדידה; בין התחנות זו עדיין הערכה.")
+            ` · ${radarLabel(H.basis)}. בלי מדי גשם לא מופעל מכפיל מרחק קבוע. זהו אומדן, לא מדידה בשטח ולא אישור לנחל בטוח. העיבוד והפרסום אינם באחריות השירות המטאורולוגי והוא אינו צד לפרסום.`)
         : h("div", { class: "src" }, "הערכה מניתוח מודלים של מזג האוויר (", h("a", { href: "https://open-meteo.com", target: "_blank", rel: "noopener" }, "Open-Meteo"),
             ", כל 10 ק״מ), לא מדידה. בגשם מקומי הטעות יכולה להיות גדולה."));
     if (S.pt) histPoint();
@@ -965,10 +1026,10 @@
     const H = S.hist, box = $("wx-pt"); if (!box || !H.vals || !S.pt) return;
     const { lat, lng } = S.pt, F = H.F;
     const K = S.keep, P = K && keepPts(K).length ? K.pts : null;
-    const val = (f, vals) => P ? agg(f, vals, P) : (x => x == null ? null : { mean: x, max: x })(fSample(f, vals, lat, lng));
+    const val = (f, vals) => P ? agg(f, vals, P, K.kind !== "basin") : (x => x == null ? null : { mean: x, max: x })(fSample(f, vals, lat, lng));
     const A = val(F, H.vals), v = A?.mean;
     if (v == null) { box.className = "warn"; box.replaceChildren(P ? "המקום מחוץ לאזור שיש לו נתוני גשם." : "הנקודה מחוץ לאזור שיש לו נתוני גשם."); return; }
-    const rows = (H.rows || []).map(x => ({ d: x.d, hour: x.hour, month: x.month, part: x.part, v: x.v ? val(F, x.v)?.mean ?? 0 : null }));
+    const rows = (H.rows || []).map(x => ({ d: x.d, hour: x.hour, month: x.month, part: x.part, v: x.v ? val(F, x.v)?.mean ?? null : null }));
     const daysOnly = rows.filter(x => !x.hour && !x.month);
     const wet = daysOnly.filter(x => x.v != null && x.v >= 1);
     const top = daysOnly.filter(x => x.v != null).sort((a, b) => b.v - a.v)[0];
@@ -978,7 +1039,7 @@
     if (top && top.v >= 1 && daysOnly.length > 1) parts.push(`הכי גשום: ${dayLbl(top.d)}, ${mm(top.v)} מ״מ`);
     if (lastWet && daysOnly.length > 1) parts.push(`גשם אחרון: ${lastWet.d === ilDate(Date.now()) ? "היום" : dayLbl(lastWet.d)}`);
     const other = h("div", { class: "sub", style: "opacity:.75" });
-    const unit = `מ״מ ${P ? "בממוצע " + areaWord(K) + " · " : ""}${H.src === "radar" ? "לפי המכ״ם" : "לפי המודל"}`;
+    const unit = `מ״מ ${P ? "בממוצע " + areaWord(K) + " · " : ""}${H.src === "radar" ? radarLabel(H.basis) : "לפי המודל"}`;
     const subs = [P ? `הנקודה הגשומה ביותר: ${mm(A.max)} מ״מ` : "", parts.join(" · ") || (v < 0.5 ? "כמעט לא ירד כאן גשם בתקופה הזו." : "")].filter(Boolean);
     S.share = { title: K ? K.name : "", big: mm(v), unit, subs, rows };
     box.className = "pt";
@@ -991,9 +1052,10 @@
       rows.length > 1 ? barChart(rows, H.scale) : null);
     // the other source, for comparison
     try {
-      const o = H.src === "radar" ? await modelCompute(H) : await radarCompute(H);
+      const request = { ...H }, tok = S.tok;
+      const o = request.src === "radar" ? await modelCompute(request) : await radarCompute(request);
       const ov = val(o.F, o.vals)?.mean;
-      if (ov != null && S.pt?.lat === lat) other.textContent = `${H.src === "radar" ? "לפי המודל" : "לפי המכ״ם"}: ${mm(ov)} מ״מ. ` + (Math.max(v, ov) >= 3 && Math.max(v, ov) / (Math.min(v, ov) + 0.5) > 2 ? "פער גדול: כנראה גשם מקומי, או שהמכ״ם לא רואה טוב את האזור." : "");
+      if (ov != null && tok === S.tok && S.pt?.lat === lat && S.pt?.lng === lng) other.textContent = `${H.src === "radar" ? "לפי המודל" : radarLabel(o.basis)}: ${mm(ov)} מ״מ. ` + (Math.max(v, ov) >= 3 && Math.max(v, ov) / (Math.min(v, ov) + 0.5) > 2 ? "יש פער בין האומדנים; הוא לא אומת במדידה באגן." : "");
     } catch { }
   }
   function barChart(rows, scale) {
