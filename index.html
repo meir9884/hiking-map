@@ -146,6 +146,7 @@ body.routing .basin-pop { display: none; }
 .card { position: absolute; z-index: 3; top: calc(64px + env(safe-area-inset-top)); right: 12px; width: min(340px, calc(100% - 24px));
         max-height: calc(100% - 130px); border-radius: 16px; display: none; flex-direction: column; overflow: hidden; }
 .card.open { display: flex; animation: pop .16s ease-out; }
+#c-peek { display: none; }
 .card header { padding: 16px 18px 10px; position: relative; }
 .grab { display: none; flex: none; width: 100%; height: 22px; border: 0; padding: 0; background: none; position: relative; margin-bottom: -10px; cursor: grab; }
 .grab::after { content: ""; position: absolute; left: 50%; top: 8px; width: 40px; height: 5px; margin-left: -20px; border-radius: 99px; background: rgba(17,24,39,.22); }
@@ -364,6 +365,13 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
           transition: max-height .28s cubic-bezier(.2,.8,.2,1), transform .22s ease-out; touch-action: pan-y; }
   .card .grab { display: block; }
   .card[data-sheet="half"] .pane { overflow: hidden; }
+  #card[data-sheet="peek"] { left: 50%; right: auto; width: max-content; max-width: calc(100% - 56px); bottom: calc(8px + env(safe-area-inset-bottom)); padding: 0; translate: -50% 0; border-radius: 12px; background: rgba(255,255,255,.78); }
+  #card[data-sheet="peek"] > :not(#c-peek) { display: none; }
+  #card[data-sheet="peek"] #c-peek { display: block; min-width: 0; min-height: 44px; max-width: 100%; padding: 4px 14px; border: 0; background: none; color: var(--ink); font: inherit; text-align: center; cursor: pointer; }
+  #c-peek span, #c-peek small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #c-peek span { font-weight: 600; font-size: 13px; }
+  #c-peek small { color: var(--muted); font-size: 11px; }
+  #c-peek small[hidden] { display: none; }
   .card[data-sheet="full"] { max-height: calc(100dvh - 70px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); height: calc(100dvh - 70px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; }
   .card[data-sheet="full"] .pane { overflow: visible; flex: none; }
   .card[data-sheet="full"] .grab { position: sticky; top: 0; z-index: 2; }
@@ -486,7 +494,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-3.5-4.2-6-7.3-6-10.5a6 6 0 0 1 12 0c0 3.200-2.500 6.300-6 10.500z" opacity=".55"/><path d="M12 13V5M9 8l3-3 3 3"/></svg>אגן מעל נקודה</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
   <button type="button" id="intro-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.600 9.300a2.500 2.500 0 1 1 3.600 2.300c-.800.500-1.200 1-1.200 1.900M12 17h.01"/></svg>מה אפשר לעשות כאן</button>
-  <div class="ver">גרסה 97</div>
+  <div class="ver">גרסה 98</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -549,11 +557,12 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
     <div class="credits" id="credits"><b>מקורות המפה והנתונים</b><span id="credits-txt"></span></div>
-    <div class="ver">גרסה 97</div>
+    <div class="ver">גרסה 98</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
   <button class="grab" id="c-grab" aria-label="הרחבה / כיווץ"></button>
+  <button id="c-peek" type="button"><span id="c-peek-name"></span><small id="c-peek-parent" hidden></small></button>
   <header>
     <div class="kind" id="c-kind"></div>
     <h2 id="c-name"></h2>
@@ -1065,8 +1074,8 @@ function clearSel() {
 const DEST = { "ים המלח": "מתנקז לים המלח", "הים התיכון": "מתנקז לים התיכון", "מפרץ אילת": "מתנקז למפרץ אילת", "ממשיך מחוץ לאזור המפה": "ממשיך מחוץ לאזור המפה" };
 const wazeUrl = ll => `https://waze.com/ul?ll=${ll.lat.toFixed(6)},${ll.lng.toFixed(6)}&navigate=yes`;
 const gmapsUrl = ll => `https://www.google.com/maps/dir/?api=1&destination=${ll.lat.toFixed(6)},${ll.lng.toFixed(6)}`;
-function openCard({ kind, name, en, ar, meta, list, ll, nav }) {
-  current = { ll, list, name, kind, en, meta, nav: !!nav };
+function openCard({ kind, name, en, ar, meta, list, ll, nav, drainTo }) {
+  current = { ll, list, name, kind, en, meta, nav: !!nav, drainTo };
   // navigation / coordinates only make sense for a point (a spring, a parking lot, a long-press spot), not for a whole basin, stream or trail
   for (const id of ["c-waze", "c-gmaps", "c-copy", "c-trip"]) $(id).hidden = !nav;
   if (ll) { $("c-waze").href = wazeUrl(ll); $("c-gmaps").href = gmapsUrl(ll); }
@@ -1158,7 +1167,19 @@ function closeCard() {
 
 // ---- mobile bottom sheet for the card ----
 const mobile = matchMedia("(max-width: 640px)");
-function setSheet(s) { const c = $("card"); c.dataset.sheet = s; if (s === "half") c.scrollTop = 0; }
+function basinCanPeek() { return current?.kind === "אגן ניקוז"; }
+function setSheet(s) {
+  const c = $("card");
+  if (s === "peek") {
+    if (!basinCanPeek()) return;
+    $("c-peek-name").textContent = current.name;
+    $("c-peek-parent").textContent = current.drainTo ? `מתנקז אל ${current.drainTo}` : "";
+    $("c-peek-parent").hidden = !current.drainTo;
+    $("c-peek").setAttribute("aria-label", [`פתיחת פרטי ${current.name}`, $("c-peek-parent").textContent].filter(Boolean).join(". "));
+  }
+  c.dataset.sheet = s;
+  if (s === "half" || s === "peek") c.scrollTop = 0;
+}
 // ---- bottom sheets on phones (place card, weather, floods): the sheet follows the finger and settles on the nearest stop ----
 const safeInset = (() => {
   const d = document.createElement("div");
@@ -1242,9 +1263,18 @@ function sheetDrag(panel, o) {
 }
 (() => {
   const c = $("card");
-  sheetDrag(c, { prop: "maxHeight", get: () => c.dataset.sheet || "half", set: setSheet, scroller: () => c, dismiss: () => closeCard(),
-    stops: () => ({ half: innerHeight * .48, full: innerHeight - 70 - safeInset().top - safeInset().bottom }) });
+  sheetDrag(c, { prop: "maxHeight", get: () => c.dataset.sheet || "half", set: setSheet, scroller: () => c,
+    dismiss: () => basinCanPeek() ? setSheet("peek") : closeCard(),
+    stops: () => ({ ...(basinCanPeek() ? {peek: 44} : {}), half: innerHeight * .48, full: innerHeight - 70 - safeInset().top - safeInset().bottom }) });
   $("c-grab").addEventListener("click", () => setSheet(c.dataset.sheet === "full" ? "half" : "full"));
+  $("c-peek").addEventListener("click", e => {
+    if (!basinCanPeek() || c.dataset.sheet !== "peek") return;
+    setSheet("half");
+    if (e.detail === 0) $("c-grab").focus({preventScroll:true});
+  });
+  mobile.addEventListener("change", e => {
+    if (!e.matches && c.dataset.sheet === "peek") setSheet("half");
+  });
   // desktop wheel / trackpad on the half sheet: open it fully
   c.addEventListener("wheel", e => { if (mobile.matches && c.dataset.sheet === "half" && e.deltaY > 0) setSheet("full"); }, { passive: true });
 })();
@@ -1552,7 +1582,7 @@ async function selectBasin(lvl, id, ll, quiet) {
   const list = [...tot].sort((a, b) => b[1] - a[1]);
   const area = lvl === "main" ? p.area : p.up;
   const where = p.parent ? "נשפך ל" + p.parent : DEST[p.dest] || "";
-  openCard({ kind: "אגן ניקוז", name: p.name, en: p.en, ar: p.ar, meta: `${fmt(area)} קמ״ר · ${where}`, list, ll });
+  openCard({ kind: "אגן ניקוז", name: p.name, en: p.en, ar: p.ar, meta: `${fmt(area)} קמ״ר · ${where}`, list, ll, drainTo: p.parent || null });
 }
 function selectStream(p, ll) {
   clearSel();
@@ -1616,7 +1646,8 @@ function fitPad() {
   if (innerWidth > 640) return { top: 130, bottom: 50, left: 50, right: 400 };
   const top = Math.round(($("quick")?.getBoundingClientRect().bottom || 70) + 14);
   const sheets = [...document.querySelectorAll(".card.open, .tp.open, .layers.open")].map(e => innerHeight - e.getBoundingClientRect().top).filter(h => h > 0 && h < innerHeight * 0.75);
-  return { top, bottom: Math.round(Math.max(innerHeight * 0.52, ...sheets) + 14), left: 24, right: 24 };
+  const compact = $("card").classList.contains("open") && $("card").dataset.sheet === "peek";
+  return { top, bottom: Math.round(Math.max(compact ? 56 : innerHeight * 0.52, ...sheets) + 14), left: 24, right: 24 };
 }
 // a phone sheet pulled up to full screen would hide what was just picked: bring it back to half
 function halfSheet() { if (mobile.matches && $("card").dataset.sheet === "full") setSheet("half"); }
