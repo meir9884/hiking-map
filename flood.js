@@ -7,7 +7,12 @@
 (() => {
   const { map, getJSON, $, mobile, hebDate, snapMap, datePill, loadData, closeCard, toggleLayers } = window.HF;
   const MODELS = [["ecmwf_ifs025", "ECMWF"], ["icon_seamless", "ICON"], ["gfs_seamless", "GFS"]];
-  const DAYS_N = 3;
+  const DAYS_N = 3, FRESH_HOURS = 6, EXPIRES_HOURS = 18, HOUR_MS = 3600e3;
+  const WARNINGS = "https://ims.gov.il/he/warning";
+  const ISRAEL = "Asia/Jerusalem";
+  const ilDay = new Intl.DateTimeFormat("sv-SE", { timeZone: ISRAEL, year: "numeric", month: "2-digit", day: "2-digit" });
+  const forecastStamp = new Intl.DateTimeFormat("he-IL", { timeZone: ISRAEL, dateStyle: "short", timeStyle: "short", hourCycle: "h23" });
+  const forecastDay = new Intl.DateTimeFormat("he-IL", { timeZone: ISRAEL, weekday: "short", day: "numeric", month: "numeric" });
   const LV = [   // runoff volume (km² × mm = 1000 m³) at which each level starts
     { q: 15, t: "זרימה אפשרית", c: "#e9b308" },
     { q: 80, t: "שיטפון סביר", c: "#f07c00" },
@@ -20,11 +25,22 @@
   const abroad = line => { const [lo, la] = line[line.length >> 1]; return (la > 31 && la < 32.7 && lo > 35.58) || lo > 35.9 || la > 33.12 + (lo - 35.1) * 0.4; };   // east of the Jordan (south of the Kinneret; the Golan stays), north of the Lebanese border
   const SKIP = r => !/[\u05d0-\u05ea]/.test(r.n) || /^נהר (הירדן|הירמוך)/.test(r.n) || abroad(r.line) || r.up > 5000;   // only the Jordan system drains more than that
   const PART = ["", "החלק העליון", "החלק האמצעי", "החלק התחתון"];
-  const dayTxt = i => ["היום", "מחר", "מחרתיים"][i];
+  function dayTxt(d) {
+    return d ? forecastDay.format(new Date(d + "T12:00:00Z")) : "תאריך לא ידוע";
+  }
+  function forecastSlots(fc, now) {
+    const today = ilDay.format(now);
+    const wanted = Array.from({ length: DAYS_N }, (_, i) => new Date(Date.parse(today + "T12:00:00Z") + i * 24 * HOUR_MS).toISOString().slice(0, 10));
+    const age = (now - fc?.t) / HOUR_MS;
+    const usable = Number.isFinite(fc?.t) && age >= -0.25 && age < EXPIRES_HOURS;
+    const input = Array.isArray(fc?.time) ? fc.time : [];
+    return { wanted, usable, saved: Boolean(fc?.stale || age > FRESH_HOURS),
+      slots: usable ? wanted.map(date => ({ date, i: input.indexOf(date) })).filter(x => x.i >= 0) : [] };
+  }
   // how much rain a day the ground takes before water runs (mm)
   const soak = (lat, lon) => lat < 31.15 || (lon > 35.22 && lat < 31.95) || (lon > 35.45 && lat < 32.5) ? 6 : lat < 31.6 ? 14 : 28;
 
-  let data = null, grid = null, res = null, busy = null;
+  let data = null, grid = null, res = null, busy = null, validityTimer = null;
   const F = { on: false, min: false, mode: "fc", day: null };   // mode stays "fc": flood history was removed in v47
 
   async function loadGrid() {
@@ -45,41 +61,71 @@
     }, s => ({ t: s.at, stale: Date.now() - s.at > 12 * 3600e3, time: s.time, rain: s.rain }));
   }
 
-  async function compute(fcIn, quiet) {
+  async function compute(fcIn, quiet, now = Date.now()) {
     const [D, g] = await Promise.all([loadData("flood"), loadGrid()]);
     data = D;
-    const fc = fcIn || await forecast(g);
+    const fc = fcIn || await forecast(g), view = forecastSlots(fc, now);
+    const { wanted, slots } = view;
     const M = MODELS.length;
-    // runoff of one set of weights for model m, day d
-    const ex = (w, m, d) => { let q = 0; for (const [n, a] of w) { const r = fc.rain[m][d][n]; if (r != null && r > g.T[n]) q += a * (r - g.T[n]); } return q; };
-    const rainAvg = (w, m, d) => { let s = 0, a0 = 0; for (const [n, a] of w) { const r = fc.rain[m][d][n]; if (r != null) { s += a * r; a0 += a; } } return [s, a0]; };
+    const coverage = wanted.map(() => ({ any: false, coverage: 0 }));
+    // Return excess rain, rain × area, covered area, and whether any weighted cell was unavailable.
+    const weights = (w, m, d) => {
+      let q = 0, s = 0, area = 0, missing = false;
+      for (const [n, a] of w) {
+        if (!(a > 0)) continue;
+        const r = fc.rain?.[m]?.[d]?.[n];
+        if (!Number.isFinite(r) || r < 0) { missing = true; continue; }
+        if (r > g.T[n]) q += a * (r - g.T[n]);
+        s += a * r; area += a;
+      }
+      return { q, s, area, missing };
+    };
+    const merge = (base, part) => { base.q += part.q; base.s += part.s; base.area += part.area; base.missing ||= part.missing; };
     const memo = new Map();
-    const unitQ = L => {   // [m][d] → [runoff, rain·area, area] of a region and everything upstream of it
+    const unitQ = L => {
       if (memo.has(L)) return memo.get(L);
-      const u = D.units[L], out = Array.from({ length: M }, () => Array.from({ length: DAYS_N }, () => [0, 0, 0]));
+      const u = D.units[L];
+      const out = Array.from({ length: M }, () => slots.map(() => ({ q: 0, s: 0, area: 0, missing: !u })));
       memo.set(L, out);
       if (!u) return out;
-      for (let m = 0; m < M; m++) for (let d = 0; d < DAYS_N; d++) { const [s, a] = rainAvg(u[1], m, d); out[m][d][0] += ex(u[1], m, d); out[m][d][1] += s; out[m][d][2] += a; }
-      for (const ch of u[0]) { const c = unitQ(ch); for (let m = 0; m < M; m++) for (let d = 0; d < DAYS_N; d++) for (let k = 0; k < 3; k++) out[m][d][k] += c[m][d][k]; }
+      for (let m = 0; m < M; m++) for (let d = 0; d < slots.length; d++) merge(out[m][d], weights(u[1], m, slots[d].i));
+      for (const ch of u[0]) {
+        const c = unitQ(ch);
+        for (let m = 0; m < M; m++) for (let d = 0; d < slots.length; d++) merge(out[m][d], c[m][d]);
+      }
       return out;
     };
+    const median = a => { const v = a.slice().sort((x, y) => x - y); return v.length % 2 ? v[v.length >> 1] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2; };
+    let eligible = 0;
     const reaches = D.reaches.map((r, i) => {
-      const q = Array.from({ length: M }, () => Array(DAYS_N).fill(0)), lv = Array.from({ length: M }, () => Array(DAYS_N).fill(0)), rain = Array.from({ length: M }, () => Array(DAYS_N).fill(0));
-      for (let m = 0; m < M; m++) for (let d = 0; d < DAYS_N; d++) {
-        const [s, a] = rainAvg(r.w, m, d); let Q = ex(r.w, m, d), S = s, A = a;
-        for (const ch of r.ch) { const c = unitQ(ch)[m][d]; Q += c[0]; S += c[1]; A += c[2]; }
-        q[m][d] = Q; rain[m][d] = A > 0 ? S / A : 0; lv[m][d] = SKIP(r) ? 0 : lvlOf(Q, A > 0 ? Q / A : 0);
-      }
-      // per day: the middle model sets the level; how many models reach "possible" is the confidence
-      const days = Array.from({ length: DAYS_N }, (_, d) => {
-        const ls = lv.map(x => x[d]).sort((a, b) => a - b), mid = (a => a.sort((x, y) => x - y)[Math.floor(M / 2)]);
-        return { lvl: ls[Math.floor(M / 2)], any: ls[M - 1], agree: ls.filter(x => x >= 1).length, q: mid(q.map(x => x[d])), mm: mid(rain.map(x => x[d])) };
+      const blank = { i, r, days: [], best: null, lvl: 0, weak: false, agree: 0 };
+      if (SKIP(r)) return blank;
+      eligible++;
+      const days = slots.map(({ date, i: sourceIdx }, d) => {
+        const available = [];
+        for (let m = 0; m < M; m++) {
+          const a = weights(r.w, m, sourceIdx);
+          for (const ch of r.ch) merge(a, unitQ(ch)[m][d]);
+          if (!a.missing && a.area > 0) available.push({ m, q: a.q, mm: a.s / a.area, lvl: lvlOf(a.q, a.q / a.area) });
+        }
+        const ls = available.map(x => x.lvl).sort((a, b) => b - a);
+        const hits = available.filter(x => x.lvl > 0);
+        const slot = coverage[wanted.indexOf(date)];
+        slot.any ||= available.length > 0;
+        if (available.length === M) slot.coverage++;
+        return { date, lvl: ls[1] || 0, any: ls[0] || 0, agree: hits.length, available: available.length,
+          // Label runoff/amount using models that actually showed potential; strongest category still requires two such models.
+          q: hits.length ? median(hits.map(x => x.q)) : 0, mm: hits.length ? median(hits.map(x => x.mm)) : null,
+          supporting: hits.length === 1 ? hits[0].m : null };
       });
-      let best = 0; for (let d = 1; d < DAYS_N; d++) if (days[d].lvl > days[best].lvl || (days[d].lvl === days[best].lvl && days[d].q > days[best].q)) best = d;
-      const top = days[best];
-      return { i, r, days, best, lvl: top.lvl, weak: top.lvl === 0 && days.some(x => x.any >= 1), agree: top.agree };
+      const rank = (a, b) => b.lvl - a.lvl || b.any - a.any || b.q - a.q || a.date.localeCompare(b.date);
+      const best = days.filter(x => x.any > 0).sort(rank)[0] || null;
+      return best ? { i, r, days, best, lvl: best.lvl, weak: best.lvl === 0, agree: best.agree } : { ...blank, days };
     });
-    const out = { fc, reaches, when: hebDate() };
+    const coveredDays = wanted.filter((_, k) => coverage[k].any);
+    const incomplete = !eligible || coverage.some(c => c.coverage !== eligible);
+    const when = Number.isFinite(fc?.t) ? forecastStamp.format(fc.t) : "לא ידוע";
+    const out = { fc, reaches, when, coveredDays, incomplete, usable: view.usable, saved: view.saved, day: wanted[0] };
     if (!quiet) res = out;
     return out;
   }
@@ -117,19 +163,35 @@
     for (const x of res.reaches) if (x.lvl >= 1 || x.weak) { if (!by.has(x.r.s)) by.set(x.r.s, []); by.get(x.r.s).push(x); }
     const out = [];
     for (const xs of by.values()) {
-      const lvl = Math.max(...xs.map(x => x.lvl)), top = xs.filter(x => x.lvl === lvl);
+      const firstBest = xs.slice().sort((a, b) => b.lvl - a.lvl || b.best.any - a.best.any || b.best.q - a.best.q || a.best.date.localeCompare(b.best.date))[0];
+      const pick = firstBest.best, lvl = firstBest.lvl, weak = firstBest.weak;
+      // A label, extent and quantities must refer to the same forecast day, including weaker predictions that peak later.
+      const match = x => x.date === pick.date && (weak ? x.lvl === 0 && x.any === pick.any : x.lvl === lvl);
+      const top = xs.filter(x => x.days.some(match));
       const parts = [...new Set(top.map(x => x.r.pos))].sort();
       const all = res.reaches.filter(x => x.r.s === xs[0].r.s), whole = top.length >= all.length * 0.8;
       const first = top[0], af = first.r.af && first.r.pos > 1 ? `, מתחת למפגש עם ${first.r.af}` : "";
       const where = whole ? "לכל האורך" : parts.length === 1 ? PART[parts[0]] + af : `${PART[parts[0]]} עד ${PART[parts[parts.length - 1]]}`.replace("החלק ", "מהחלק ").replace(" עד החלק ", " עד ");
-      const best = top.reduce((a, b) => (b.days[b.best].q > a.days[a.best].q ? b : a));
-      const day = Math.min(...top.map(x => x.best));
       const bb = [180, 90, -180, -90]; for (const x of top) for (const [lo, la] of x.r.line) { bb[0] = Math.min(bb[0], lo); bb[1] = Math.min(bb[1], la); bb[2] = Math.max(bb[2], lo); bb[3] = Math.max(bb[3], la); }
-      out.push({ name: xs[0].r.n, lvl, weak: lvl === 0, where, day, agree: best.agree, mm: best.days[best.best].mm, up: Math.max(...top.map(x => x.r.up)), bb, q: best.days[best.best].q });
+      out.push({ name: xs[0].r.n, lvl, weak, where, day: pick.date, agree: pick.agree, available: pick.available, model: pick.supporting,
+        mm: pick.mm, up: firstBest.r.up, bb, q: pick.q });
     }
     return out.sort((a, b) => b.lvl - a.lvl || b.q - a.q);
   }
-  const conf = a => a >= 3 ? "כל 3 המודלים" : a === 2 ? "2 מתוך 3 מודלים" : a === 1 ? "מודל אחד מתוך 3" : "אף מודל לא מגיע לסף";
+  const conf = x => x.available === MODELS.length && x.agree === MODELS.length
+    ? "כל 3 המודלים" : `${x.agree} מתוך ${x.available} מודלים זמינים`;
+  const outlineTitle = (confirmed, weak, result) => !result.coveredDays.length ? "אין תחזית זמינה לחישוב"
+    : confirmed ? `${confirmed} נחלים עם פוטנציאל זרימה`
+    : weak ? "יש סימן לזרימה במודל יחיד"
+    : result.incomplete ? "הנתונים חלקיים; אי אפשר לשלול סיכון"
+    : "החישוב לא הצביע על פוטנציאל זרימה";
+  function warningNote() {
+    const note = el("div", "fl-sub", "זו הערכת מודלים, לא התרעה רשמית. ");
+    const link = el("a", "", "אזהרות עדכניות של השמ״ט ↗");
+    link.href = WARNINGS; link.target = "_blank"; link.rel = "noopener noreferrer";
+    note.append(link);
+    return note;
+  }
 
   // ---------- panel ----------
   const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
@@ -178,40 +240,45 @@
   function renderPanel(list) {
     const p = ensurePanel(); p.replaceChildren(tabs());
     const hd = el("header");
-    hd.append(el("div", "kind", "שיטפונות · 3 ימים קדימה"), el("h2", "", list.filter(x => !x.weak).length ? `${list.filter(x => !x.weak).length} נחלים עלולים לזרום` : "אין סיכון משמעותי"), el("div", "fl-date", res.when));
+    const confirmed = list.filter(x => !x.weak).length;
+    hd.append(el("div", "kind", "פוטנציאל זרימה"), el("h2", "", outlineTitle(confirmed, list.length - confirmed, res)), warningNote());
+    if (res.usable) hd.append(el("div", "fl-date", `${res.saved ? "תחזית שמורה מ־" : "נתוני תחזית מ־"}${res.when} (שעון ישראל)`));
+    if (res.coveredDays.length) hd.append(el("div", "fl-sub", `נתונים ל־${res.coveredDays.map(dayTxt).join(" · ")}`));
+    if (res.coveredDays.length && res.incomplete) hd.append(el("div", "fl-sub", "הכיסוי חלקי בחלק מהאזורים או הימים. לא ניתן להסיק שהמסלול בטוח."));
+    if (!res.usable) hd.append(el("div", "fl-sub", "הנתונים חסרים או ישנים מדי. ההערכה לא מוצגת."));
     const lg = el("div", "fl-legend");
     for (const v of LV) { const s = el("span"); const i = el("i"); i.style.background = v.c; s.append(i, v.t); lg.append(s); }
     const w = el("span"); const iw = el("i", "weak"); w.append(iw, "מודל אחד בלבד"); lg.append(w);
-    hd.append(lg);
+    if (list.length) hd.append(lg);
     const sh = el("button", "chip fl-share"); sh.innerHTML = '<svg class="ti" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12.5V3m0 0L6.6 6.4M10 3l3.4 3.4M6 9H5a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 5 17h10a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 15 9h-1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>שיתוף</span>';
     sh.onclick = () => share(sh, list);
-    hd.append(sh);
+    if (res.coveredDays.length) hd.append(sh);
     p.append(hd);
     const ul = el("ul", "fl-list");
-    if (!list.length) ul.append(el("li", "fl-none", "לפי שלושת המודלים לא צפוי גשם שיגרום לזרימה בנחלים ב-3 הימים הקרובים."));
     for (const x of list.slice(0, 40)) {
       const li = el("li"), b = el("button");
       const dot = el("i", x.weak ? "weak" : ""); if (!x.weak) dot.style.background = LV[x.lvl - 1].c;
       const tx = el("span", "fl-tx");
-      tx.append(el("b", "", x.name), el("small", "", `${x.weak ? "זרימה אפשרית לפי מודל אחד" : LV[x.lvl - 1].t} · ${x.where} · ${dayTxt(x.day)}`),
-        el("small", "fl-conf", `${conf(x.agree)} · כ-${Math.round(x.mm)} מ״מ במעלה האגן (${Math.round(x.up)} קמ״ר)`));
+      tx.append(el("b", "", x.name), el("small", "", `${x.weak ? `זרימה אפשרית לפי ${MODELS[x.model][1]} בלבד` : LV[x.lvl - 1].t} · ${x.where} · ${dayTxt(x.day)}`),
+        el("small", "fl-conf", `${conf(x)} · כ-${Math.round(x.mm)} מ״מ במעלה האגן (${Math.round(x.up)} קמ״ר)`));
       b.append(dot, tx);
       b.onclick = () => { map.fitBounds([[x.bb[0], x.bb[1]], [x.bb[2], x.bb[3]]], { padding: HF.fitPad(), maxZoom: 12, duration: 700 }); };
       li.append(b); ul.append(li);
     }
     p.append(ul);
     const src = el("div", "fl-src", `הערכה גסה לפי תחזית הגשם של ${MODELS.map(m => m[1]).join(", ")} (Open-Meteo) והשטח שמתנקז לכל קטע. זו לא תחזית שיטפונות רשמית: בדקו התרעות של השירות המטאורולוגי ורשות הטבע והגנים לפני יציאה.`);
-    if (res.fc.stale) src.prepend(el("b", "", "אין רשת, מוצגת תחזית שמורה. "));
     p.append(src);
     if (!F.min) p.classList.add("open");
   }
 
   // ---------- share picture ----------
   async function share(btn, list) {
+    if (await refreshIfOutdated()) return;
     const lbl = btn.querySelector("span"), old = lbl.textContent; lbl.textContent = "מכין תמונה…"; btn.disabled = true;
     try {
       await document.fonts?.ready;
-      const all = list.filter(x => !x.weak), rows = all.slice(0, 10), weak = list.filter(x => x.weak).length;
+      const all = list.filter(x => !x.weak), rows = list.slice(0, 10), weak = list.length - all.length;
+      const caption = x => x.weak ? `זרימה אפשרית לפי ${MODELS[x.model][1]} בלבד` : LV[x.lvl - 1].t;
       // frame the flagged streams in the part of the map this panel leaves open, take the picture, then put the view back
       const mc0 = map.getCanvas().getBoundingClientRect(), pr0 = panel.getBoundingClientRect(), view = { center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() };
       if (all.length) {
@@ -238,25 +305,24 @@
       }
       ctx.direction = "rtl"; ctx.textAlign = "right";
       let y = MH + 50;
-      setF(30, 700); ctx.fillStyle = "#b45309"; ctx.fillText("סיכון לשיטפונות · 3 ימים", R, y);
+      setF(30, 700); ctx.fillStyle = "#b45309"; ctx.fillText("פוטנציאל זרימה · הערכת מודלים", R, y);
       datePill(ctx, res.when, PAD, y, FONT);
-      y += 70; setF(56, 800); ctx.fillStyle = "#1d1d1f"; ctx.fillText(all.length ? `${all.length} נחלים עלולים לזרום` : "אין סיכון משמעותי לשיטפונות", R, y);
+      y += 70; setF(56, 800); ctx.fillStyle = "#1d1d1f"; ctx.fillText(outlineTitle(all.length, weak, res), R, y, W - 2 * PAD);
       // legend
       y += 52; let lx = R; setF(24, 500);
       for (const v of LV) { ctx.fillStyle = v.c; ctx.beginPath(); ctx.arc(lx - 10, y - 8, 10, 0, 7); ctx.fill(); ctx.fillStyle = "#55555c"; ctx.fillText(v.t, lx - 28, y); lx -= 28 + ctx.measureText(v.t).width + 36; }
       y += 30;
       for (const x of rows) {
         y += 20; ctx.strokeStyle = "#ebe7dc"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(PAD, y); ctx.lineTo(R, y); ctx.stroke();
-        y += 44; ctx.fillStyle = LV[x.lvl - 1].c; ctx.beginPath(); ctx.arc(R - 12, y - 11, 12, 0, 7); ctx.fill();
+        y += 44; ctx.fillStyle = (x.weak ? LV[0] : LV[x.lvl - 1]).c; ctx.beginPath(); ctx.arc(R - 12, y - 11, 12, 0, 7); ctx.fill();
         setF(34, 700); ctx.fillStyle = "#1d1d1f"; ctx.fillText(x.name, R - 38, y);
-        setF(28, 600); ctx.fillStyle = LV[x.lvl - 1].c; ctx.textAlign = "left"; ctx.fillText(dayTxt(x.day), PAD, y); ctx.textAlign = "right";
+        setF(28, 600); ctx.fillStyle = (x.weak ? LV[0] : LV[x.lvl - 1]).c; ctx.textAlign = "left"; ctx.fillText(dayTxt(x.day), PAD, y); ctx.textAlign = "right";
         y += 40; setF(26, 400); ctx.fillStyle = "#55555c";
-        let t = `${LV[x.lvl - 1].t} · ${x.where} · ${conf(x.agree)}`; while (ctx.measureText(t).width > W - 2 * PAD - 38 && t.length > 10) t = t.slice(0, -2);
+        let t = `${caption(x)} · ${x.where} · ${conf(x)}`; while (ctx.measureText(t).width > W - 2 * PAD - 38 && t.length > 10) t = t.slice(0, -2);
         ctx.fillText(t, R - 38, y);
       }
-      if (!rows.length) { y += 60; setF(28, 400); ctx.fillStyle = "#55555c"; ctx.fillText("לפי שלושת המודלים לא צפויה זרימה בנחלים ב-3 הימים הקרובים.", R, y); }
-      if (all.length > rows.length) { y += 56; setF(24, 500); ctx.fillStyle = "#55555c"; ctx.fillText(`ועוד ${all.length - rows.length} נחלים ברשימה המלאה במפה.`, R, y); }
-      if (weak) { y += all.length > rows.length ? 40 : 56; setF(24, 400); ctx.fillStyle = "#8a8a90"; ctx.fillText(`ועוד ${weak} נחלים שרק מודל אחד צופה בהם זרימה.`, R, y); }
+      if (list.length > rows.length) { y += 56; setF(24, 500); ctx.fillStyle = "#55555c"; ctx.fillText(`ועוד ${list.length - rows.length} נחלים ברשימה המלאה במפה.`, R, y); }
+      if (res.incomplete || res.saved) { y += 40; setF(24, 400); ctx.fillStyle = "#55555c"; ctx.fillText(res.incomplete ? "הנתונים חלקיים. אין להסיק שהמסלול בטוח." : "נתוני תחזית שמורים.", R, y); }
       y += 56; setF(22, 400); ctx.fillStyle = "#8a8a90"; ctx.fillText("הערכה לפי תחזית גשם (3 מודלים) והשטח שמתנקז לכל קטע. לא תחזית רשמית: בדקו התרעות לפני יציאה.", R, y);
       y += 34; ctx.strokeStyle = "#e6e3da"; ctx.beginPath(); ctx.moveTo(PAD, y); ctx.lineTo(R, y); ctx.stroke();
       y += 44; setF(28, 700); ctx.fillStyle = "#1d1d1f"; ctx.fillText("מפת שטח ואגני ניקוז", R, y);
@@ -265,7 +331,7 @@
       const blob = await new Promise(r => out.toBlob(r, "image/jpeg", 0.9));
       const file = new File([blob], "סיכון-שיטפונות.jpg", { type: "image/jpeg" });
       const url = location.href.split("?")[0];
-      const text = [`סיכון לשיטפונות · 3 ימים`, res.when, ...rows.slice(0, 8).map(x => `• ${x.name}: ${LV[x.lvl - 1].t}, ${x.where}, ${dayTxt(x.day)}`), "הערכה לפי תחזית גשם, לא תחזית רשמית.", url].join("\n");
+      const text = ["פוטנציאל זרימה · הערכת מודלים", res.when, ...rows.slice(0, 8).map(x => `• ${x.name}: ${caption(x)}, ${x.where}, ${dayTxt(x.day)}`), res.incomplete ? "נתונים חלקיים." : "", `לא התרעה רשמית: ${WARNINGS}`, url].filter(Boolean).join("\n");
       if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: "סיכון לשיטפונות", text });
       else if (navigator.share) await navigator.share({ title: "סיכון לשיטפונות", text, url });
       else {
@@ -300,22 +366,28 @@
   }
 
   // levels of every southern section for one day of rain (mm per grid point)
-  function dayLevels(R, keep) {
+  function dayLevels(R, keep, coverage = null) {
     const g = grid, D = data, T = g.T;
     const ex = w => { let q = 0; for (const [n, a] of w) { const r = R[n]; if (r > T[n]) q += a * (r - T[n]); } return q; };
-    const ra = w => { let s = 0, a0 = 0; for (const [n, a] of w) { s += a * R[n]; a0 += a; } return [s, a0]; };
+    const ra = w => { let s = 0, a0 = 0, missing = 0; for (const [n, a] of w) {
+      if (coverage && !Number.isFinite(R[n])) missing += a;
+      else s += a * R[n];
+      a0 += a;
+    } return [s, a0, missing]; };
     const memo = new Map();
     const uq = L => {
       if (memo.has(L)) return memo.get(L);
-      const u = D.units[L], o = [0, 0, 0]; memo.set(L, o); if (!u) return o;
-      const [s, a] = ra(u[1]); o[0] += ex(u[1]); o[1] += s; o[2] += a;
-      for (const ch of u[0]) { const c = uq(ch); o[0] += c[0]; o[1] += c[1]; o[2] += c[2]; }
+      const u = D.units[L], o = [0, 0, 0, 0]; memo.set(L, o); if (!u) return o;
+      const [s, a, missing] = ra(u[1]); o[0] += ex(u[1]); o[1] += s; o[2] += a; o[3] += missing;
+      for (const ch of u[0]) { const c = uq(ch); o[0] += c[0]; o[1] += c[1]; o[2] += c[2]; o[3] += c[3]; }
       return o;
     };
     const out = [];
     for (const i of keep) {
-      const r = D.reaches[i]; let Q = ex(r.w), [S, A] = ra(r.w);
-      for (const ch of r.ch) { const c = uq(ch); Q += c[0]; S += c[1]; A += c[2]; }
+      const r = D.reaches[i]; let Q = ex(r.w), [S, A, missing] = ra(r.w);
+      for (const ch of r.ch) { const c = uq(ch); Q += c[0]; S += c[1]; A += c[2]; missing += c[3]; }
+      if (coverage && (missing > 1e-8 || !(A > 0))) { coverage.skipped++; continue; }
+      if (coverage) coverage.known++;
       const l = lvlOf(Q, A > 0 ? Q / A : 0);
       if (l) out.push({ i, r, lvl: l, q: Q, mm: A > 0 ? S / A : 0 });
     }
@@ -463,38 +535,77 @@
   // ---------- on / off ----------
   async function setOn(on) {
     F.on = on; F.min = false;
+    clearTimeout(validityTimer); validityTimer = null;
     if (!on) { hide(); panel?.classList.remove("open"); return; }
     closeCard(); toggleLayers(false);
     const wx = window.HFWeather; if (wx?.isOpen() && wx.tab === "fc") wx.close(); else wx?.minimize?.();   // one window / one forecast layer at a time
     if (F.mode === "hist") return renderHist();
     ensurePanel(); panel.dataset.sheet = window.HF?.inheritSheet || "half"; if (window.HF) window.HF.inheritSheet = null;
-    panel.replaceChildren(tabs(), el("div", "empty", "מחשב סיכון לשיטפונות לפי תחזית הגשם…")); panel.classList.add("open");
+    panel.replaceChildren(tabs(), warningNote(), el("div", "empty", "מחשב פוטנציאל זרימה לפי תחזית הגשם…")); panel.classList.add("open");
     try {
       busy ??= compute().finally(() => { busy = null; });
       await busy;
       if (!F.on) return;
-      draw(); renderPanel(summary());
+      if (res.coveredDays.length && res.reaches.some(x => x.lvl || x.weak)) draw(); else hide();
+      renderPanel(summary());
+      scheduleValidity();
     } catch (e) {
       console.warn(e);
-      panel.replaceChildren(tabs(), el("div", "empty", e?.status === 429 ? "שירות התחזית (Open-Meteo) הגיע למכסת הבקשות היומית מהרשת הזו. הוא חוזר לעבוד מחר, ובינתיים הוא עובד ברשת אחרת, למשל סלולרית." : "לא הצלחתי לקבל את תחזית הגשם. בדקו חיבור לרשת ונסו שוב."));
+      if (!F.on) return;
+      res = null; hide();
+      panel.replaceChildren(tabs(), warningNote(), el("div", "empty", e?.status === 429 ? "שירות התחזית (Open-Meteo) הגיע למכסת הבקשות היומית מהרשת הזו. הוא חוזר לעבוד מחר, ובינתיים הוא עובד ברשת אחרת, למשל סלולרית." : "לא הצלחתי לקבל את תחזית הגשם. בדקו חיבור לרשת ונסו שוב."));
     }
   }
+  function scheduleValidity() {
+    clearTimeout(validityTimer);
+    if (F.on && res?.usable) validityTimer = setTimeout(refreshIfOutdated, 60000);
+  }
+  async function refreshIfOutdated() {
+    if (!F.on || !res?.usable) return false;
+    const now = Date.now();
+    if (!forecastSlots(res.fc, now).usable || res.day !== ilDay.format(now)) {
+      try {
+        busy ??= compute().finally(() => { busy = null; });
+        await busy;
+        if (!F.on) return true;
+        if (res.coveredDays.length && res.reaches.some(x => x.lvl || x.weak)) draw(); else hide();
+        renderPanel(summary());
+      } catch {
+        if (F.on) {
+          res = null; hide();
+          panel?.replaceChildren(tabs(), warningNote(), el("div", "empty", "התחזית השמורה התיישנה ולא נמצאה תחזית חדשה."));
+        }
+      }
+      scheduleValidity();
+      return true;
+    }
+    scheduleValidity();
+    return false;
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshIfOutdated(); });
   function minimize() { if (F.on) { F.min = true; panel?.classList.remove("open"); } }
   // the highest level anywhere in the next 3 days, for the dot on the "תחזית" chip. Only from the forecast file, and the
   // answer is kept until that file changes, so opening the site does not load the reaches or spend the quota each time.
   async function peek() {
-    const s = await window.HF.wxStatic("flood"); if (!s || Date.now() - s.at > 18 * 3600e3) return 0;
-    const k = window.HF.store.get("hf_flood_peek"); if (k && k.at === s.at) return k.lvl;
-    const r = await compute({ t: s.at, time: s.time, rain: s.rain }, true), lvl = Math.max(0, ...r.reaches.map(x => x.lvl));
-    window.HF.store.set("hf_flood_peek", { at: s.at, lvl }); return lvl;
+    const s = await window.HF.wxStatic("flood"), now = Date.now();
+    if (!s || !forecastSlots({ t: s.at, time: s.time }, now).slots.length) return 0;
+    const today = ilDay.format(now), k = window.HF.store.get("hf_flood_peek");
+    if (k && k.at === s.at && k.today === today) return k.lvl;
+    const r = await compute({ t: s.at, time: s.time, rain: s.rain }, true, now), lvl = Math.max(0, ...r.reaches.map(x => x.lvl));
+    window.HF.store.set("hf_flood_peek", { at: s.at, today, lvl }); return lvl;
   }
-  // which streams probably flowed: the same rules on the rain that fell, a day at a time
-  // (fell.json from tools/radar.py: the radar sums corrected by the rain gauges, at the points of the flood grid)
+  // Estimated potential only; the older archive still contains a legacy multiplier.
   async function fell() {
     const [D, g] = await Promise.all([loadData("flood"), loadGrid()]); data = D;
-    const j = await fetch("https://raw.githubusercontent.com/meir9884/hiking-map/radar-data/fell.json?t=" + Math.floor(Date.now() / 600e3)).then(r => r.json());
+    const j = await fetch("https://raw.githubusercontent.com/meir9884/hiking-map/radar-data/fell.json?t=" + Math.floor(Date.now() / 600e3)).then(r => { if (!r.ok) throw Error("Radar history unavailable"); return r.json(); });
+    if (j.version !== 2 || !Array.isArray(j.days) || !Array.isArray(j.rain) || !Array.isArray(j.partial)) throw Error("Radar flow archive awaiting recalculation");
     const keep = D.reaches.map((r, i) => i).filter(i => !SKIP(D.reaches[i]));
-    return { at: j.at, days: j.days.map((d, k) => { const xs = dayLevels(j.rain[k].map(x => x || 0), keep); return { d, hours: j.hours[k], xs, streams: byStream(xs) }; }) };
+    return { at: j.at, days: j.days.map((d, k) => {
+      const coverage = {known:0, skipped:0};
+      const rain = j.rain[k], valid = Array.isArray(rain) && rain.length === g.T.length;
+      const xs = valid ? dayLevels(rain, keep, coverage) : [];
+      return {d, hours:j.hours?.[k], part:j.partial[k], basis:j.basis?.[k], available:coverage.known > 0, limited:coverage.skipped > 0, xs, streams:byStream(xs)};
+    }) };
   }
   window.HFFlood = { fell, LV, showList(xs) { draw(xs); }, hideList() { if (!F.on) hide(); }, peek, setOn, minimize, get on() { return F.on; }, get min() { return F.min; }, restore() { if (F.on) { window.HFWeather?.minimize?.(); closeCard(); F.min = false; ensurePanel().classList.add("open"); } }, reachAt: i => res?.reaches[i] };
 })();

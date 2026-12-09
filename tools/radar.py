@@ -219,7 +219,9 @@ def write_png(path, vals, unit):
 
 
 def read_png16(path, unit):
-    data = open(path, "rb").read(); pos, idat = 8, []
+    with open(path, "rb") as f:
+        data = f.read()
+    pos, idat = 8, []
     while pos < len(data):
         ln, typ = struct.unpack(">I4s", data[pos:pos + 8]); body = data[pos + 8:pos + 8 + ln]; pos += 12 + ln
         if typ == b"IDAT": idat.append(body)
@@ -419,30 +421,89 @@ def backfill(out, n, budget=1e9):
     save_index(out, j)
 
 
+FELL_VERSION = 2
+
+
+def fell_day(out, day, today, index):
+    """Read one day on the same basis as the rainfall viewer, or return unavailable."""
+    gauged = index.get("gauged", {})
+    dayg = index.get("dayg", {})
+    partial = set(index.get("partial", ()))
+    p = prior()
+
+    def read(path, unit, corrected):
+        try:
+            v = read_png16(path, unit)
+        except (OSError, ValueError, IndexError, struct.error, zlib.error):
+            return None
+        # The archived CALV=1 multiplication was a fixed prior, not a gauge correction.
+        return v if corrected else [q / factor for q, factor in zip(v, p)]
+
+    name = day.replace("-", "")
+    daily = os.path.join(out, "d", day + ".png")
+    ng = dayg.get(day, 0)
+    has_daily = day < today and os.path.isfile(daily)
+    mixed = has_daily and 0 < ng < 24
+    partial_files = any(n.startswith(name) for n in partial)
+    if has_daily and not mixed:
+        v = read(daily, 0.1, ng >= 24)
+        if v is not None:
+            # Backfilled totals have no retained frame count; do not claim complete coverage.
+            return v, 24, day not in dayg or partial_files, "gauges" if ng >= 24 else "radar"
+
+    # A mixed daily file cannot be inverted: reconstruct it only if every hour still
+    # exists AND the retained correction metadata agrees with the archived composition.
+    vals, finished, modes, used = None, 0, set(), 0
+    for hour in range(24):
+        n = f"{name}{hour:02d}"
+        corrected = gauged.get(n, 0) > 0
+        v = read(os.path.join(out, "h", n + ".png"), 0.01, corrected)
+        if v is None:
+            continue
+        if vals is None:
+            vals = v
+        else:
+            for i, q in enumerate(v):
+                if q:
+                    vals[i] += q
+        used += 1
+        finished += n not in partial
+        modes.add("gauges" if corrected else "radar")
+    if vals is None or (mixed and (used != 24 or ng != sum(gauged.get(f"{name}{h:02d}", 0) > 0 for h in range(24)))):
+        return None, 0, True, None
+    return vals, finished, day == today or finished != 24, "mixed" if len(modes) == 2 else next(iter(modes))
+
+
 def fell(out):
-    """fell.json: the corrected rain of the last days at the points of the flood grid (data/wxgrid.json), each the
-    average of its 0.1 degree box. The site turns it into "which streams probably flowed" with the flood rules."""
-    g = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "wxgrid.json")))
+    """Publish estimated radar rain on the flood grid; not observations of streamflow."""
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "wxgrid.json")) as f:
+        g = json.load(f)
+    with open(os.path.join(out, "index.json")) as f:
+        index = json.load(f)
+    if index.get("calv") != 1:
+        raise ValueError("unsupported archived radar calibration")
     pts = [(g["lat0"] + (k // g["nx"]) * g["step"], g["lon0"] + (k % g["nx"]) * g["step"]) for k in g["idx"]]
     half = g["step"] / 2; boxes = []
     for la, lo in pts:
         x0 = max(0, px_x(lo - half) - X0); x1 = min(CW, px_x(lo + half) - X0); y0 = max(0, px_y(la + half) - Y0); y1 = min(CH, px_y(la - half) - Y0)
         boxes.append([r * CW + c for r in range(y0, y1, 2) for c in range(x0, x1, 2)])
     def at(v): return [round(sum(v[i] for i in b) / len(b), 1) if b else None for b in boxes]
-    now = now_il(); days, rain, part = [], [], []
-    for k in range(4, -1, -1):
-        day = (now - dt.timedelta(days=k)).strftime("%Y-%m-%d"); pd = os.path.join(out, "d", day + ".png")
-        hs = [os.path.join(out, "h", day.replace("-", "") + f"{H:02d}.png") for H in range(24)]; hs = [x for x in hs if os.path.exists(x)]
-        if os.path.exists(pd): v = read_png16(pd, 0.1); n = 24
-        elif hs:
-            v = [0.0] * (CW * CH); n = len(hs)
-            for x in hs:
-                for i, q in enumerate(read_png16(x, 0.01)):
-                    if q: v[i] += q
-        else: continue
-        days.append(day); rain.append(at(v)); part.append(n)
-    with open(os.path.join(out, "fell.json"), "w") as f: json.dump({"at": int(time.time() * 1000), "days": days, "hours": part, "rain": rain}, f, separators=(",", ":"))
-    print("fell:", days)
+    now = now_il()
+    out_data = {"version": FELL_VERSION, "at": int(time.time() * 1000), "days": [], "hours": [], "partial": [], "basis": [], "rain": []}
+    today = now.date().isoformat()
+    for days_ago in range(4, -1, -1):
+        day = (now.date() - dt.timedelta(days=days_ago)).isoformat()
+        v, finished, partial, mode = fell_day(out, day, today, index)
+        out_data["days"].append(day)
+        out_data["hours"].append(finished)
+        out_data["partial"].append(partial)
+        out_data["basis"].append(mode)
+        out_data["rain"].append(at(v) if v is not None else None)
+    path = os.path.join(out, "fell.json")
+    with open(path + ".tmp", "w") as f:
+        json.dump(out_data, f, separators=(",", ":"))
+    os.replace(path + ".tmp", path)
+    print("fell:", out_data["days"])
 
 
 if __name__ == "__main__":
