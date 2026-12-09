@@ -521,10 +521,10 @@
     const C = S.fc, p = $("wx-bpos"); if (!p) return;
     const day = C.mode === "day", list = day ? C.W.days : C.W.steps, shortDay = t => fullLbl(t).split(" · ")[0].replace(/\.\d\d$/, "");
     p.max = String(list.length - 1); p.value = String(day ? C.day : C.step); p.disabled = list.length < 2;
-    $("wx-bttl").textContent = `תחזית גשם · ${C.model === "mean" ? (C.cosmoUsed ? "ממוצע · COSMO ×2" : "ממוצע") : MODELS.find(x => x[0] === C.model)[1]}`;
-    $("wx-btm").textContent = day ? (win.d === "all" ? "סך הכול לכל השבוע" : `${win.lbl}${/^יום/.test(win.lbl) ? "" : " · " + shortDay(win.t1 - 3600e3)}`) : `${shortDay(win.t0)} · מ-${timeLbl(win.t0)} עד ${timeLbl(win.t1)}`;
+    $("wx-bttl").textContent = `תחזית גשם · ${C.model === "mean" ? (C.cosmoUsed ? "ממוצע · COSMO ×2" : "ממוצע") : modelName(C.model)}`;
+    $("wx-btm").textContent = day ? (win.d === "all" ? (C.model === COSMO ? "סך הכול לטווח COSMO" : "סך הכול לכל השבוע") : `${win.lbl}${/^יום/.test(win.lbl) ? "" : " · " + shortDay(win.t1 - 3600e3)}`) : `${shortDay(win.t0)} · מ-${timeLbl(win.t0)} עד ${timeLbl(win.t1)}`;
     $("wx-b0").textContent = day ? "היום" : timeLbl(list[0].t0);
-    $("wx-b1").textContent = day ? "כל השבוע" : shortDay(list[list.length - 1].t0);
+    $("wx-b1").textContent = day ? (C.model === COSMO ? "סוף הטווח" : "כל השבוע") : shortDay(list[list.length - 1].t0);
   }
   // tiny rain-rate key next to the floating bar (the full legend is in the sheet)
   const lgf = h("div", { id: "wx-lgf", class: "maplibregl-ctrl" }, h("div", { class: "st" }, ...RADAR_SCALE.map(x => h("span", { style: `background:${x[1]}` }))),
@@ -1143,7 +1143,7 @@
       return vs.length || cm != null ? (vs.reduce((s, v) => s + v, 0) + 2 * (cm ?? 0)) / (vs.length + (cm == null ? 0 : 2)) : null;
     });
   }
-  const modelName = m => m === "mean" ? "ממוצע המודלים" : MODELS.find(x => x[0] === m)[1];
+  const modelName = m => m === COSMO ? "COSMO-IL" : m === "mean" ? "ממוצע המודלים" : MODELS.find(x => x[0] === m)[1];
   // COSMO is a separate native-grid forecast, not part of the Open-Meteo average.
   const COSMO = "cosmo-il";
   let cosmoP = null, cosmoLoadedAt = 0;
@@ -1160,18 +1160,37 @@
         const g = { lat0: m.lat0, lon0: m.lon0, step: m.step, nx: m.nx, ny: m.ny,
           outline: [[m.lon0, m.lat0], [m.lon0 + (m.nx - 1) * m.step, m.lat0],
             [m.lon0 + (m.nx - 1) * m.step, m.lat0 + (m.ny - 1) * m.step], [m.lon0, m.lat0 + (m.ny - 1) * m.step]],
-          pos: new Map(Array.from({length: n}, (_, k) => [k, k])) };
+          pos: new Map(Array.from({length: n}, (_, k) => [k, k])),
+          pts: Array.from({length:n}, (_, k) => [m.lat0 + Math.floor(k / m.nx) * m.step, m.lon0 + k % m.nx * m.step]) };
         return { run, slots, n, g, data: new DataView(bytes.buffer) };
       }).catch(e => { cosmoP = null; throw e; });
     }
     return cosmoP;
   }
-  // Use COSMO only when it covers the whole selected daily interval. Its
-  // three-hour bins are apportioned by time for partial bins at local midnight.
+  const COSMO_STEP = 3 * 3600e3;
+  function validCosmo(F, now = Date.now()) {
+    return Boolean(F && F.run <= now && now - F.run <= 18 * 3600e3 && F.run + F.slots * COSMO_STEP > now);
+  }
+  function cosmoWindows(F, now = Date.now()) {
+    const out = {days:[], steps:[]};
+    if (!validCosmo(F, now)) return out;
+    const start = Math.max(F.run, Math.floor(now / 3600e3) * 3600e3), end = F.run + F.slots * COSMO_STEP;
+    const today = ilDate(now);
+    for (let d = today; ilTime(d) < end; d = addDays(d, 1)) {
+      const t0 = Math.max(start, ilTime(d)), midnight = ilTime(addDays(d, 1)), t1 = Math.min(end, midnight);
+      if (t1 > t0) {
+        const lbl = d === today ? "היום" : d === addDays(today, 1) ? "מחר" : dayLbl(d);
+        out.days.push({d, t0, t1, lbl: t1 < midnight ? lbl + " (חלקי)" : lbl});
+      }
+    }
+    out.days.push({d:"all", t0:start, t1:end, lbl:"כל הטווח"});
+    for (let t0 = F.run + Math.floor((now - F.run) / COSMO_STEP) * COSMO_STEP; t0 < end; t0 += COSMO_STEP) out.steps.push({t0,t1:t0+COSMO_STEP});
+    return out;
+  }
+  // COSMO's three-hour bins are apportioned across local midnight when needed.
   function cosmoWindow(C, win) {
-    const F = C.cosmo, now = Date.now(), step = 3 * 3600e3;
-    if (C.mode !== "day" || !F || F.run > now || now - F.run > 18 * 3600e3 ||
-        win.t0 < F.run || win.t1 > F.run + F.slots * step || win.t1 <= win.t0) return null;
+    const F = C.cosmo, step = COSMO_STEP;
+    if (!validCosmo(F) || win.t0 < F.run || win.t1 > F.run + F.slots * step || win.t1 <= win.t0) return null;
     const vals = new Float32Array(F.n);
     const first = Math.floor((win.t0 - F.run) / step), last = Math.ceil((win.t1 - F.run) / step);
     for (let k = first; k < last; k++) {
@@ -1187,61 +1206,42 @@
     box.replaceChildren(value == null ? "הנקודה מחוץ לכיסוי COSMO." :
       `תחזית בנקודה: ${mm(value)} מ״מ בחלון שנבחר. זו תחזית, לא מדידה.`);
   }
-  async function renderCosmo(body) {
-    const token = S.tok = (S.tok || 0) + 1;
-    const box = h("div", {}, h("div", {class:"empty"}, SPIN(), " טוען תחזית COSMO…"));
-    body.append(box);
-    hideField();
-    let F;
-    try { F = await loadCosmo(); } catch { }
-    if (token !== S.tok || S.tab !== "fc" || S.fc.model !== COSMO) return;
-    const now = Date.now(), windowMs = 3 * 3600e3;
-    const label = t => `${dayLbl(ilDate(t))} ${timeLbl(t)}`;
-    const official = () => h("a", {href:"https://ims.gov.il/he/ModelMaps", target:"_blank", rel:"noopener"}, "מפות COSMO בשירות המטאורולוגי ↗");
-    const obsolete = !F || now - F.run > 18 * 3600e3 || F.run > now || F.run + F.slots * windowMs <= now;
-    if (obsolete) {
-      box.replaceChildren(h("div", {class:"warn"}, "אין כרגע ריצת COSMO עדכנית במפה. ", official()));
-      return;
-    }
-    const first = Math.max(0, Math.floor((now - F.run) / windowMs));
-    const input = h("select", {"aria-label":"חלון תחזית COSMO"}, ...Array.from({length:F.slots - first}, (_, i) => {
-      const k = i + first, a = F.run + k * windowMs, b = a + windowMs;
-      return h("option", {value:String(k)}, `${label(a)} עד ${label(b)}`);
-    }));
-    const draw = () => {
-      if (token !== S.tok || S.fc.model !== COSMO) return;
-      if (Date.now() - F.run > 18 * 3600e3) { hideField(); box.replaceChildren(h("div", {class:"warn"}, "ריצת COSMO התיישנה. ", official())); return; }
-      const k = Number(input.value);
-      const values = Float32Array.from({length:F.n}, (_, i) => F.data.getUint16((k * F.n + i) * 2, true) / 10);
-      showField(gridField(F.g), values, SCALES.short);
-      cosmoPoint();
-    };
-    input.addEventListener("change", draw);
-    box.replaceChildren(h("div", {class:"an"}, h("b", {}, "תחזית משקעים COSMO-IL"), h("div", {}, `ריצה: ${label(F.run)} (שעון ישראל) · רשת כ־2.8 ק״מ`)),
-      h("label", {class:"f"}, h("h4", {}, "חלון תחזית של 3 שעות"), input),
-      rainLegend(SCALES.short, "תחזית COSMO לחלון שנבחר (מ״מ)"),
-      h("div", {id:"wx-pt", class:"an"}, "בחרו נקודה או אגן במפה."),
-      h("div", {class:"src"}, "מקור: השירות המטאורולוגי הישראלי. עיבוד ופרסום באחריות המפה בלבד; השמ״ט אינו צד לפרסום. התחזית אינה מדידה או אישור בטיחות. ", official()));
-    draw();
-  }
   async function renderFc(body) {
     const C = S.fc;
     body.append(h("div", { class: "chips" },
       ...[...MODELS.map(([m, n, , , c]) => [m, n, c]), [COSMO, "COSMO-IL", "#047e87"], ["mean", "ממוצע", "#111827"]].map(([m, n, c]) => h("button", { class: "chip", type: "button", "aria-pressed": String(C.model === m), onclick: () => { fcPlay(false); C.model = m; render(); } },
         h("i", { style: `background:${c}` }), n))));
-    if (C.model === COSMO) return renderCosmo(body);
     const seg = h("div", { class: "seg", style: "margin:2px 0 8px" },
       ...[["3h", "כל 3 שעות"], ["day", "לפי יום"]].map(([v, t]) => h("button", { type: "button", "aria-pressed": String(C.mode === v), onclick: () => { C.mode = v; fcPlay(false); render(); } }, t)));
     body.append(seg);
     const box = h("div", {}, h("div", { class: "empty" }, SPIN(), ` טוען ${MODELS.length} מודלים…`));
     body.append(box);
     const tok = S.tok = (S.tok || 0) + 1;
-    let g, F;
-    try { g = await loadGrid(); F = await loadFc(g); } catch (e) { if (tok !== S.tok) return; const bt = $("wx-btm"); if (bt) bt.textContent = "אין תחזית כרגע"; box.replaceChildren(h("div", { class: "warn" }, "לא הצלחתי להביא את התחזיות. בדקו את החיבור ונסו שוב.")); return; }
+    const native = C.model === COSMO;
+    C.W = null;
+    if (native) hideField();
+    let g, F, W;
+    try {
+      g = await loadGrid();
+      if (native) {
+        F = await loadCosmo();
+        if (!validCosmo(F)) throw Error("Stale COSMO run");
+        F.g.outline = g.outline;
+        W = cosmoWindows(F);
+      } else { F = await loadFc(g); W = fcWindows(F.t); }
+    } catch (e) {
+      if (tok !== S.tok) return;
+      const bt = $("wx-btm"); if (bt) bt.textContent = "אין תחזית כרגע";
+      const slider = $("wx-bpos"); if (slider) slider.disabled = true;
+      box.replaceChildren(h("div", { class: "warn" }, native ? "אין כרגע ריצת COSMO עדכנית במפה. " : "לא הצלחתי להביא את התחזיות. בדקו את החיבור ונסו שוב.",
+        native ? h("a", {href:"https://ims.gov.il/he/ModelMaps", target:"_blank", rel:"noopener"}, "מפות השמ״ט ↗") : null)); return;
+    }
     if (tok !== S.tok || S.tab !== "fc") return;
-    C.g = g; C.F = F; C.cosmo = null;
-    if (C.mode === "day") loadCosmo().then(m => { if (tok === S.tok && S.tab === "fc" && C.model !== COSMO) { C.cosmo = m; if (C.model === "mean" || C.compare) drawFc(); } }).catch(() => {});
-    const W = fcWindows(F.t);
+    C.g = g; C.F = native ? null : F; C.cosmo = native ? F : null;
+    if (!native) loadCosmo().then(m => {
+      if (tok === S.tok && S.tab === "fc" && C.model !== COSMO) { m.g.outline = g.outline; C.cosmo = m; if (C.model === "mean" || C.compare) drawFc(); }
+    }).catch(() => {});
+    if (native) loadFc(g).then(m => { if (tok === S.tok && S.tab === "fc" && C.model === COSMO) { C.F = m; if (C.compare) drawFc(); } }).catch(() => {});
     C.W = W;
     box.replaceChildren();
     if (C.mode === "day") {
@@ -1257,28 +1257,32 @@
       box.append(ctl);
     }
     box.append(h("div", { id: "wx-fleg" }),
-      h("button", { class: "ghost", type: "button", style: "width:100%;margin-top:8px", onclick: () => { C.compare = !C.compare; drawFc(); } }, C.compare ? "הסתרת ההשוואה" : "השוואה: כל המודלים זה לצד זה"),
+      h("button", { class: "ghost", type: "button", style: "width:100%;margin-top:8px", onclick: e => { C.compare = !C.compare; e.currentTarget.textContent = C.compare ? "הסתרת ההשוואה" : "השוואה: כל המודלים זה לצד זה"; drawFc(); } }, C.compare ? "הסתרת ההשוואה" : "השוואה: כל המודלים זה לצד זה"),
       h("div", { id: "wx-minis" }),
       S.pt ? h("div", { id: "wx-pt" }) : h("div", { class: "an", id: "wx-pt" }, "לחצו על נקודה במפה כדי להשוות בה את כל המודלים, יום אחרי יום."),
       h("div", { class: "lnks" },
         h("a", { href: "https://ims.gov.il/he/RiskMaps", target: "_blank", rel: "noopener" }, "מפות מודלים של השירות המטאורולוגי ↗"),
         h("a", { href: "https://ims.gov.il/he/Forecasts", target: "_blank", rel: "noopener" }, "תחזית רשמית ↗")),
+      native ? h("div", {class:"src"}, `COSMO-IL · השירות המטאורולוגי הישראלי · ריצה: ${fullLbl(F.run)} ${timeLbl(F.run)} · רשת כ־2.8 ק״מ. הטווח קצר יותר משל המודלים האחרים. תחזית בלבד ולא הודעת בטיחות; השמ״ט אינו צד לפרסום.`) :
       h("div", { class: "src" }, `המודלים: ${MODELS.map(m => `${m[1]} (${m[3]})`).join(", ")}. דרך `,
         h("a", { href: "https://open-meteo.com", target: "_blank", rel: "noopener" }, "Open-Meteo"),
         `, עודכן ${timeLbl(F.at)}. כשהמודלים חלוקים, התחזית לא בטוחה. הממוצע היומי נותן ל־COSMO משקל כפול כשיש ריצה עדכנית המכסה את כל החלון. בקצה היום חלון COSMO מחולק יחסית לזמן. בשאר הזמנים מוצג ממוצע של שלושת המודלים האחרים.`));
     drawFc();
-    if (S.pt) fcPoint();
+    if (S.pt && !native) fcPoint();
   }
-  function fcWin() { const C = S.fc; return C.mode === "day" ? C.W.days[C.day] : C.W.steps[C.step]; }
+  function fcWin() { const C = S.fc; return C.mode === "day" ? C.W?.days[C.day] : C.W?.steps[C.step]; }
   function drawFc() {
-    const C = S.fc; if (!C.F || S.tab !== "fc") return;
+    const C = S.fc, native = C.model === COSMO; if ((!C.F && !native) || S.tab !== "fc") return;
     const win = fcWin(); if (!win) return;
     const cosmo = cosmoWindow(C, win);
-    C.cosmoUsed = Boolean(cosmo && C.model === "mean");
-    const vals = fcField(C.F, C.model, win, cosmo, C.g);
+    if (native && !cosmo) { hideField(); fcPlay(false); render(); return; }
+    const weighted = C.mode === "day" ? cosmo : null;
+    C.cosmoUsed = Boolean(weighted && C.model === "mean");
+    const g = native ? cosmo.g : C.g;
+    const vals = native ? cosmo.vals : fcField(C.F, C.model, win, weighted, C.g);
     const long = C.mode === "day" && win.d === "all";
     const scale = C.mode === "3h" ? SCALES.short : long ? SCALES.mid : SCALES.short;
-    showField(gridField(C.g), vals, scale);
+    showField(gridField(g), vals, scale);
     const leg = $("wx-fleg");
     if (leg) leg.replaceChildren(rainLegend(scale, `${C.cosmoUsed ? "ממוצע משוקלל · COSMO ×2" : modelName(C.model)} · ${C.mode === "day" ? win.lbl : "3 שעות"} (מ״מ)`));
     const tm = $("wx-ftm");
@@ -1290,21 +1294,25 @@
       mb.replaceChildren();
       if (C.compare) {
         const grid = h("div", { class: "minis" });
-        for (const [m, n] of [...MODELS.map(x => [x[0], x[1]]), ["mean", "ממוצע"]]) {
-          const v = fcField(C.F, m, win, cosmo, C.g), inl = v.filter((x, k) => x != null && insideOutline(C.g, C.g.pts[k][1], C.g.pts[k][0]));
-          const avg = inl.reduce((s, x) => s + x, 0) / (inl.length || 1), mx = Math.max(0, ...inl);
-          grid.append(h("button", { type: "button", "aria-pressed": String(C.model === m), onclick: () => { C.model = m; render(); } },
-            paint(C.g, v, scale, 76, { mini: true }), n, h("small", {}, `${mm(avg)} · עד ${mm(mx)}`)));
+        const models = [...MODELS.map(x => [x[0], x[1]]), [COSMO, "COSMO-IL"], ["mean", "ממוצע"]];
+        for (const [m, n] of models) {
+          const mg = m === COSMO ? cosmo?.g : C.g;
+          const v = m === COSMO ? cosmo?.vals : C.F ? fcField(C.F, m, win, weighted, mg) : null;
+          if (!v) continue;
+          const inland = Array.from(v).filter((x, k) => x != null && insideOutline(mg, mg.pts[k][1], mg.pts[k][0]));
+          const avg = inland.reduce((s, x) => s + x, 0) / (inland.length || 1), mx = Math.max(0, ...inland);
+          grid.append(h("button", { type: "button", "aria-pressed": String(C.model === m), onclick: () => { fcPlay(false); C.model = m; render(); } },
+            paint(mg, v, scale, 76, { mini: true }), n, h("small", {}, `${mm(avg)} · עד ${mm(mx)}`)));
         }
         mb.append(grid, h("div", { class: "empty", style: "font-size:11px;padding:0" }, "מתחת לכל מפה: ממוצע בכל הארץ · המקסימום, במ״מ. לחיצה על מפה מציגה אותה על המפה הגדולה."));
       }
     }
-    if (S.pt) fcPointRefresh();
+    if (S.pt) { if (native) cosmoPoint(); else fcPointRefresh(); }
   }
   function fcPlay(on) {
     const C = S.fc; clearInterval(C.play); C.play = null;
     for (const id of S.tab === "fc" ? ["wx-fplay", "wx-bplay"] : []) { const b = $(id); if (b) { b.innerHTML = on ? PAUSE : PLAY; b.setAttribute("aria-label", on ? "עצירה" : "הפעלה"); } }
-    if (on && C.W) C.play = setInterval(() => { if (C.mode === "day") C.day = (C.day + 1) % C.W.days.length; else C.step = (C.step + 1) % C.W.steps.length; drawFc(); }, C.mode === "day" ? 1100 : 700);
+    if (on && (C.mode === "day" ? C.W?.days.length : C.W?.steps.length)) C.play = setInterval(() => { if (C.mode === "day") C.day = (C.day + 1) % C.W.days.length; else C.step = (C.step + 1) % C.W.steps.length; drawFc(); }, C.mode === "day" ? 1100 : 700);
   }
 
   // ---------- point: all models side by side, plus the ensembles (ENS_SETS) ----------
@@ -1445,7 +1453,7 @@
     const body = h("div", { class: "tp-b" });
     panel.classList.toggle("rdr", floats()); panel.classList.toggle("t-fc", S.tab === "fc");
     panel.replaceChildren(h("button", { class: "grab", type: "button", "aria-label": "הגדלה / הקטנה", onclick: () => { const i = ORDER.indexOf(panel.dataset.sheet || "half"); sheet(ORDER[(i + 1) % 3]); } }),
-      ...(S.tab === "radar" ? [floatBar()] : S.tab === "fc" && S.fc.model !== COSMO ? [fcBar()] : []), head, tabs, body);
+      ...(S.tab === "radar" ? [floatBar()] : S.tab === "fc" ? [fcBar()] : []), head, tabs, body);
     syncFloat();
     if (S.tab === "radar") renderRadar(body); else if (S.tab === "hist") renderHist(body); else renderFc(body);
     if (S.tab === "radar" && S.radar.frames.length) { radarUI(); radarShow(S.radar.i); }
