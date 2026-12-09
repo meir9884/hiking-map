@@ -13,6 +13,10 @@
   const ENS = "https://ensemble-api.open-meteo.com/v1/ensemble";
   const RADAR = "https://ims.gov.il/sites/default/files/ims_data/map_images/IMSRadar4GIS/IMSRadar4GIS_";
   const RB = { n: 34.5318966003582659, e: 37.864813247553009, s: 29.4468656950938161, w: 31.7662931774178858 };   // radar PNG bounds (from ims.gov.il)
+  // The public composite is the same product shown by the IMS site. Its
+  // page uses these axis-aligned display bounds, not the regular radar bounds.
+  const RC = { w: 31.9347389087, s: 29.4373462909, e: 37.8574239563, n: 34.5078463729 };
+  const COMPOSITE_URL = "https://ims.gov.il/sites/default/files/ims_data/map_images/radarComposite/radarComposite_";
   const RADAR_SCALE = [[0.1, "#0165ef"], [0.2, "#00c3c9"], [0.7, "#00a09b"], [1.2, "#008c4d"], [2, "#00b02c"], [4, "#01d31c"], [6, "#12f218"], [9, "#7cff21"],
     [13, "#fefd19"], [18, "#ffcf00"], [24, "#ffa800"], [30, "#ff7d01"], [40, "#fb3f00"], [50, "#e10a12"], [100, "#d00078"], [200, "#ff00fe"]];
   const MODELS = [
@@ -219,8 +223,11 @@
   map.getCanvas().after(radarImg);
   function placeRadar() {
     if (radarImg.style.display === "none") return;
-    const nw = map.project([RB.w, RB.n]), ne = map.project([RB.e, RB.n]), sw = map.project([RB.w, RB.s]);
-    radarImg.style.transform = `matrix(${(ne.x - nw.x) / 940},${(ne.y - nw.y) / 940},${(sw.x - nw.x) / 940},${(sw.y - nw.y) / 940},${nw.x},${nw.y})`;
+    const composite = S.radar.active === "composite", B = composite ? RC : RB;
+    const size = composite ? 1122 : 940;
+    const nw = map.project([B.w, B.n]), ne = map.project([B.e, B.n]), sw = map.project([B.w, B.s]);
+    radarImg.style.width = radarImg.style.height = size + "px";
+    radarImg.style.transform = `matrix(${(ne.x - nw.x) / size},${(ne.y - nw.y) / size},${(sw.x - nw.x) / size},${(sw.y - nw.y) / size},${nw.x},${nw.y})`;
   }
   map.on("move", placeRadar); map.on("resize", placeRadar);
 
@@ -282,7 +289,10 @@
   }
   const satStatus = (txt, wet) => { const e = $("wx-sst"); if (e) { e.textContent = txt; e.classList.toggle("wet", !!wet); } };
   function satHide() { satTok++; satStatus(""); for (const id of [SAT_ID + "-edge", SAT_ID, SAT_ID + "-zone"]) { if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); } }
-  const radarName = t => { const p = ilParts(t); return `${RADAR}${p.y}${pad(p.m)}${pad(p.d)}${pad(p.H)}${pad(p.M)}_0.png`; };
+  const radarName = (t, product = "regular") => {
+    const p = ilParts(t), name = `${p.y}${pad(p.m)}${pad(p.d)}${pad(p.H)}${pad(p.M)}`;
+    return product === "composite" ? `${COMPOSITE_URL}${name}.gif` : `${RADAR}${name}_0.png`;
+  };
   const cache = new Map();   // url -> Promise<boolean> (image exists)
   let slow = 0;              // pictures that were given up on because the connection was too slow
   const preload = url => {
@@ -300,17 +310,20 @@
     if (cache.size > 400) cache.delete(cache.keys().next().value);
     return cache.get(url);
   };
-  async function radarLoad(quiet) {
+  async function radarLoad(quiet, fallback = false) {
     const R = S.radar, tok = ++R.token;
     radarPlay(false);
+    const product = fallback ? "regular" : R.product || "composite";
+    const interval = product === "composite" ? 600e3 : 300e3;
+    const switchProduct = R.active !== product;
     let times = [];
     if (R.mode === "live") {
-      const now = Math.floor(Date.now() / 300e3) * 300e3;
-      for (let t = now; t >= now - 150 * 60e3; t -= 300e3) times.push(t);
+      const now = Math.floor(Date.now() / interval) * interval;
+      for (let t = now; t >= now - 150 * 60e3; t -= interval) times.push(t);
       times.reverse();
     } else {
       const end = ilTime(R.date, R.time), span = R.span, step = span <= 1 ? 5 : span <= 3 ? 10 : span <= 6 ? 15 : span <= 12 ? 20 : 30;
-      for (let t = end - span * 3600e3; t <= end; t += step * 60e3) times.push(Math.round(t / 300e3) * 300e3);
+      for (let t = end - span * 3600e3; t <= end; t += step * 60e3) times.push(Math.floor(t / interval) * interval);
       times = [...new Set(times)];
     }
     if (!quiet) radarStatus(h("span", {}, SPIN(), " טוען תמונות מכ״ם…"));
@@ -322,16 +335,22 @@
     if (R.mode === "live") { starts.length = 0; for (let e = times.length; e > 0; e -= 8) starts.push(Math.max(0, e - 8)); }
     for (const k of starts) {
       const part = times.slice(k, Math.min(times.length, k + 8)).filter((t, n) => ok[k + n] === null);
-      const res = await Promise.all(part.map(t => preload(radarName(t))));
+      const res = await Promise.all(part.map(t => preload(radarName(t, product))));
       if (tok !== R.token) return;
       part.forEach((t, n) => ok[times.indexOf(t)] = res[n]);
       if (R.mode !== "live" && !shown && res.some(Boolean)) {
+        R.active = product; R.fallback = fallback;
         shown = true; R.frames = times.filter((t, n) => ok[n]); radarUI(); radarShow(0);
       }
       // "now": show the newest picture that has arrived so far instead of waiting for all of them
-      if (R.mode === "live" && !quiet && res.some(Boolean)) { R.frames = times.filter((t, n) => ok[n]); radarUI(); radarShow(R.frames.length - 1); }
+      if (R.mode === "live" && !quiet && res.some(Boolean)) { R.active = product; R.fallback = fallback; R.frames = times.filter((t, n) => ok[n]); radarUI(); radarShow(R.frames.length - 1); }
     }
-    R.frames = times.filter((t, n) => ok[n]);
+    const frames = times.filter((t, n) => ok[n]);
+    if (product === "composite" && (!frames.length || (R.mode === "live" && Date.now() - frames.at(-1) > 40 * 60e3))) {
+      return radarLoad(quiet, true);
+    }
+    R.active = product; R.fallback = fallback; R.frames = frames;
+    if (switchProduct) R.i = 0;
     if (!R.frames.length) {
       radarImg.style.display = "none"; satHide();
       radarStatus(R.mode === "live" ? "אין כרגע תמונות מכ״ם (השירות המטאורולוגי לא זמין או שאין חיבור)." : "אין תמונות מכ״ם לזמן הזה. נסו שעה או תאריך אחר.");
@@ -339,16 +358,17 @@
     }
     radarUI();
     radarShow(R.mode === "live" ? R.frames.length - 1 : Math.min(R.i, R.frames.length - 1));
-    radarStatus("");
+    radarStatus(fallback ? "המכ״ם המשולב אינו זמין לטווח הזה. מוצג מכ״ם רגיל." : "");
     // some pictures were too slow to arrive: fetch the missing ones again in a moment, quietly
     if (slow > slow0 && !quiet) setTimeout(() => { if (tok === R.token && S.open && S.tab === "radar" && !R.play) radarLoad(true); }, 6000);
   }
   function radarShow(i) {
     const R = S.radar, t = R.frames[i]; if (t == null) return;
     R.i = i;
-    radarImg.src = radarName(t);
+    radarImg.src = radarName(t, R.active);
     radarImg.style.display = "block"; placeRadar();
-    satShow(t);
+    if (R.active === "composite") satHide(); else satShow(t);
+    const title = $("wx-radar-title"); if (title) title.textContent = R.active === "composite" ? "מכ״ם משולב" : R.fallback ? "מכ״ם רגיל · גיבוי" : "מכ״ם רגיל";
     for (const id of ["wx-rpos", "wx-fpos"]) { const pos = $(id); if (pos) { pos.max = String(R.frames.length - 1); pos.value = String(i); } }
     const sub = R.mode === "live" ? (i === R.frames.length - 1 ? "עכשיו (" + agoLbl(t) + ")" : agoLbl(t)) : fullLbl(t).split(" · ")[0];
     const tm = $("wx-rtm"); if (tm) tm.replaceChildren(timeLbl(t), h("small", {}, sub));
@@ -472,7 +492,7 @@
     const bar = h("div", { class: "wx-fl" },
       h("div", { class: "r1" },
         h("button", { class: "rnd", id: "wx-fplay", type: "button", "aria-label": "הפעלה", onclick: () => radarPlay(!R.play) }),
-        h("div", { class: "tt" }, h("b", {}, "מכ״ם גשם"), h("small", { id: "wx-ftm" }, "טוען…")),
+        h("div", { class: "tt" }, h("b", {id:"wx-radar-title"}, "מכ״ם גשם"), h("small", { id: "wx-ftm" }, "טוען…")),
         shareBtn(),
         h("div", { class: "seg" },
           h("button", { type: "button", "aria-pressed": String(R.mode === "live"), onclick: () => radarRange("live") }, "שעתיים"),
@@ -501,7 +521,7 @@
     const C = S.fc, p = $("wx-bpos"); if (!p) return;
     const day = C.mode === "day", list = day ? C.W.days : C.W.steps, shortDay = t => fullLbl(t).split(" · ")[0].replace(/\.\d\d$/, "");
     p.max = String(list.length - 1); p.value = String(day ? C.day : C.step); p.disabled = list.length < 2;
-    $("wx-bttl").textContent = `תחזית גשם · ${C.model === "mean" ? "ממוצע" : MODELS.find(x => x[0] === C.model)[1]}`;
+    $("wx-bttl").textContent = `תחזית גשם · ${C.model === "mean" ? (C.cosmoUsed ? "ממוצע · COSMO ×2" : "ממוצע") : MODELS.find(x => x[0] === C.model)[1]}`;
     $("wx-btm").textContent = day ? (win.d === "all" ? "סך הכול לכל השבוע" : `${win.lbl}${/^יום/.test(win.lbl) ? "" : " · " + shortDay(win.t1 - 3600e3)}`) : `${shortDay(win.t0)} · מ-${timeLbl(win.t0)} עד ${timeLbl(win.t1)}`;
     $("wx-b0").textContent = day ? "היום" : timeLbl(list[0].t0);
     $("wx-b1").textContent = day ? "כל השבוע" : shortDay(list[list.length - 1].t0);
@@ -542,6 +562,11 @@
     const mode = h("div", { class: "chips" },
       ...[["live", "עכשיו (שעתיים)"], ["day", "24 השעות האחרונות"], ["past", "תאריך ושעה אחרים…"]].map(([v, t]) => h("button", { class: "chip", type: "button",
         "aria-pressed": String(v === "day" ? R.mode === "past" && R.preset === "day" : v === "past" ? R.mode === "past" && R.preset !== "day" : R.mode === "live"), onclick: () => radarRange(v) }, t)));
+    body.append(h("div", {class:"seg", style:"margin:0 0 8px"}, ...[["composite", "מכ״ם משולב"], ["regular", "מכ״ם רגיל"]].map(([v,t]) =>
+      h("button", {type:"button", "aria-pressed":String((R.product || "composite") === v), onclick:() => {
+        if ((R.product || "composite") === v) return;
+        radarStop(); R.frames = []; R.i = 0; R.product = v; render(); radarStart();
+      }}, t))));
     body.append(ctl, h("div", { id: "wx-rst", class: "empty", style: "padding:0 0 4px" }), h("div", { id: "wx-sst", class: "sat-st" }), mode);
     if (R.mode === "past" && R.preset !== "day") {
       const go = () => { R.i = 0; radarStart(); };
@@ -554,10 +579,11 @@
           ...[["אתמול", 1], ["לפני 3 ימים", 3], ["לפני שבוע", 7], ["לפני חודש", 30], ["לפני שנה", 365]].map(([t, n]) => h("button", { class: "chip", type: "button", onclick: () => {
             R.date = addDays(ilDate(Date.now()), -n); if (R.span < 12) R.span = 12; render(); go(); } }, t))));
     }
-    body.append(legend(RADAR_SCALE.map(x => x[1]), RADAR_SCALE.map(x => x[0]), "עוצמת גשם (מ״מ לשעה)"));
+    body.append(legend(RADAR_SCALE.map(x => x[1]), RADAR_SCALE.map(x => x[0]), "עוצמת גשם (מ״מ לשעה)"),
+      h("button", {class:"lnk", type:"button", onclick:() => { S.fc.model = COSMO; open("fc"); }}, "לתחזית גשם COSMO-IL ↗"));
     body.append(h("div", { class: "src" }, "מכ״ם הגשם של ",
       h("a", { href: "https://ims.gov.il/he/RadarSatellite", target: "_blank", rel: "noopener" }, "השירות המטאורולוגי ↗"),
-      ". תמונה כל 5 דקות, ארכיון של יותר משנה אחורה. המכ״ם רואה לפעמים ״גשם״ שאינו גשם (הפרעות קרקע, בעיקר ליד ההרים) ומפספס גשם רחוק."),
+      ". המשולב מקבץ מכ״מים ומדי גשם (עדכון כל 10 דקות); הרגיל מתעדכן כל 5 דקות. אלה תמונות של גשם שנצפה, לא תחזית. העיבוד והתצוגה אינם באחריות השמ״ט."),
       h("div", { class: "src" }, "מדרום לקו המקווקו (הערבה, אילת ודרום הנגב) המכ״ם לא רואה, ושם מוצגת הערכת גשם מ",
         h("a", { href: "https://view.eumetsat.int", target: "_blank", rel: "noopener" }, "לוויין EUMETSAT ↗"),
         ": כל 15 דקות, באיחור של כחצי שעה, פחות מדויקת מהמכ״ם מוצגת באותם צבעים של המכ״ם."));
@@ -1107,18 +1133,103 @@
   }
   // sum of the hours whose period ends within (t0, t1]: precipitation at time t is the hour before t
   const sumWin = (t, arr, t0, t1) => { let s = 0, any = false; for (let k = 0; k < t.length; k++) if (t[k] > t0 && t[k] <= t1) { if (arr[k] != null) { s += arr[k]; any = true; } } return any ? s : null; };
-  function fcField(F, model, win) {
+  function fcField(F, model, win, cosmo = null, grid = null) {
     const pick = m => F.by[m].map(a => sumWin(F.t, a, win.t0, win.t1));
     if (model !== "mean") return pick(model);
     const all = MODELS.map(([m]) => pick(m));
-    return all[0].map((_, n) => { const vs = all.map(a => a[n]).filter(v => v != null); return vs.length ? vs.reduce((s, v) => s + v, 0) / vs.length : null; });
+    return all[0].map((_, n) => {
+      const vs = all.map(a => a[n]).filter(v => v != null);
+      const cm = cosmo && grid ? sample(cosmo.g, cosmo.vals, ...grid.pts[n]) : null;
+      return vs.length || cm != null ? (vs.reduce((s, v) => s + v, 0) + 2 * (cm ?? 0)) / (vs.length + (cm == null ? 0 : 2)) : null;
+    });
   }
   const modelName = m => m === "mean" ? "ממוצע המודלים" : MODELS.find(x => x[0] === m)[1];
+  // COSMO is a separate native-grid forecast, not part of the Open-Meteo average.
+  const COSMO = "cosmo-il";
+  let cosmoP = null, cosmoLoadedAt = 0;
+  function loadCosmo() {
+    if (!cosmoP || Date.now() - cosmoLoadedAt > 5 * 60e3) {
+      cosmoLoadedAt = Date.now();
+      cosmoP = getJSON("cosmo.json?t=" + Math.floor(cosmoLoadedAt / 300e3)).then(m => {
+        const run = m.run * 1000, slots = m.windows, n = m.nx * m.ny;
+        if (m.schema !== 1 || m.model !== "COSMO-IL" || m.stepHours !== 3 || m.unit !== .1 ||
+            !Number.isFinite(run) || !Number.isInteger(slots) || slots < 1 || slots > 32 ||
+            !Number.isInteger(n) || n < 1 || n > 20000 || ![m.lat0, m.lon0, m.step].every(Number.isFinite) || m.step <= 0) throw Error("Invalid COSMO data");
+        const bytes = Uint8Array.from(atob(m.rain), c => c.charCodeAt(0));
+        if (bytes.length !== slots * n * 2) throw Error("Incomplete COSMO data");
+        const g = { lat0: m.lat0, lon0: m.lon0, step: m.step, nx: m.nx, ny: m.ny,
+          outline: [[m.lon0, m.lat0], [m.lon0 + (m.nx - 1) * m.step, m.lat0],
+            [m.lon0 + (m.nx - 1) * m.step, m.lat0 + (m.ny - 1) * m.step], [m.lon0, m.lat0 + (m.ny - 1) * m.step]],
+          pos: new Map(Array.from({length: n}, (_, k) => [k, k])) };
+        return { run, slots, n, g, data: new DataView(bytes.buffer) };
+      }).catch(e => { cosmoP = null; throw e; });
+    }
+    return cosmoP;
+  }
+  // Use COSMO only when it covers the whole selected daily interval. Its
+  // three-hour bins are apportioned by time for partial bins at local midnight.
+  function cosmoWindow(C, win) {
+    const F = C.cosmo, now = Date.now(), step = 3 * 3600e3;
+    if (C.mode !== "day" || !F || F.run > now || now - F.run > 18 * 3600e3 ||
+        win.t0 < F.run || win.t1 > F.run + F.slots * step || win.t1 <= win.t0) return null;
+    const vals = new Float32Array(F.n);
+    const first = Math.floor((win.t0 - F.run) / step), last = Math.ceil((win.t1 - F.run) / step);
+    for (let k = first; k < last; k++) {
+      const a = F.run + k * step, weight = (Math.min(win.t1, a + step) - Math.max(win.t0, a)) / step;
+      for (let i = 0; i < F.n; i++) vals[i] += F.data.getUint16((k * F.n + i) * 2, true) / 10 * weight;
+    }
+    return { vals, g: F.g };
+  }
+  function cosmoPoint() {
+    areaSync();
+    const box = $("wx-pt"), fd = S.field; if (!box || !fd || !S.pt) return;
+    const value = fSample(fd.F, fd.vals, S.pt.lat, S.pt.lng);
+    box.replaceChildren(value == null ? "הנקודה מחוץ לכיסוי COSMO." :
+      `תחזית בנקודה: ${mm(value)} מ״מ בחלון שנבחר. זו תחזית, לא מדידה.`);
+  }
+  async function renderCosmo(body) {
+    const token = S.tok = (S.tok || 0) + 1;
+    const box = h("div", {}, h("div", {class:"empty"}, SPIN(), " טוען תחזית COSMO…"));
+    body.append(box);
+    hideField();
+    let F;
+    try { F = await loadCosmo(); } catch { }
+    if (token !== S.tok || S.tab !== "fc" || S.fc.model !== COSMO) return;
+    const now = Date.now(), windowMs = 3 * 3600e3;
+    const label = t => `${dayLbl(ilDate(t))} ${timeLbl(t)}`;
+    const official = () => h("a", {href:"https://ims.gov.il/he/ModelMaps", target:"_blank", rel:"noopener"}, "מפות COSMO בשירות המטאורולוגי ↗");
+    const obsolete = !F || now - F.run > 18 * 3600e3 || F.run > now || F.run + F.slots * windowMs <= now;
+    if (obsolete) {
+      box.replaceChildren(h("div", {class:"warn"}, "אין כרגע ריצת COSMO עדכנית במפה. ", official()));
+      return;
+    }
+    const first = Math.max(0, Math.floor((now - F.run) / windowMs));
+    const input = h("select", {"aria-label":"חלון תחזית COSMO"}, ...Array.from({length:F.slots - first}, (_, i) => {
+      const k = i + first, a = F.run + k * windowMs, b = a + windowMs;
+      return h("option", {value:String(k)}, `${label(a)} עד ${label(b)}`);
+    }));
+    const draw = () => {
+      if (token !== S.tok || S.fc.model !== COSMO) return;
+      if (Date.now() - F.run > 18 * 3600e3) { hideField(); box.replaceChildren(h("div", {class:"warn"}, "ריצת COSMO התיישנה. ", official())); return; }
+      const k = Number(input.value);
+      const values = Float32Array.from({length:F.n}, (_, i) => F.data.getUint16((k * F.n + i) * 2, true) / 10);
+      showField(gridField(F.g), values, SCALES.short);
+      cosmoPoint();
+    };
+    input.addEventListener("change", draw);
+    box.replaceChildren(h("div", {class:"an"}, h("b", {}, "תחזית משקעים COSMO-IL"), h("div", {}, `ריצה: ${label(F.run)} (שעון ישראל) · רשת כ־2.8 ק״מ`)),
+      h("label", {class:"f"}, h("h4", {}, "חלון תחזית של 3 שעות"), input),
+      rainLegend(SCALES.short, "תחזית COSMO לחלון שנבחר (מ״מ)"),
+      h("div", {id:"wx-pt", class:"an"}, "בחרו נקודה או אגן במפה."),
+      h("div", {class:"src"}, "מקור: השירות המטאורולוגי הישראלי. עיבוד ופרסום באחריות המפה בלבד; השמ״ט אינו צד לפרסום. התחזית אינה מדידה או אישור בטיחות. ", official()));
+    draw();
+  }
   async function renderFc(body) {
     const C = S.fc;
     body.append(h("div", { class: "chips" },
-      ...[...MODELS.map(([m, n, , , c]) => [m, n, c]), ["mean", "ממוצע", "#111827"]].map(([m, n, c]) => h("button", { class: "chip", type: "button", "aria-pressed": String(C.model === m), onclick: () => { C.model = m; render(); } },
+      ...[...MODELS.map(([m, n, , , c]) => [m, n, c]), [COSMO, "COSMO-IL", "#047e87"], ["mean", "ממוצע", "#111827"]].map(([m, n, c]) => h("button", { class: "chip", type: "button", "aria-pressed": String(C.model === m), onclick: () => { fcPlay(false); C.model = m; render(); } },
         h("i", { style: `background:${c}` }), n))));
+    if (C.model === COSMO) return renderCosmo(body);
     const seg = h("div", { class: "seg", style: "margin:2px 0 8px" },
       ...[["3h", "כל 3 שעות"], ["day", "לפי יום"]].map(([v, t]) => h("button", { type: "button", "aria-pressed": String(C.mode === v), onclick: () => { C.mode = v; fcPlay(false); render(); } }, t)));
     body.append(seg);
@@ -1128,7 +1239,8 @@
     let g, F;
     try { g = await loadGrid(); F = await loadFc(g); } catch (e) { if (tok !== S.tok) return; const bt = $("wx-btm"); if (bt) bt.textContent = "אין תחזית כרגע"; box.replaceChildren(h("div", { class: "warn" }, "לא הצלחתי להביא את התחזיות. בדקו את החיבור ונסו שוב.")); return; }
     if (tok !== S.tok || S.tab !== "fc") return;
-    C.g = g; C.F = F;
+    C.g = g; C.F = F; C.cosmo = null;
+    if (C.mode === "day") loadCosmo().then(m => { if (tok === S.tok && S.tab === "fc" && C.model !== COSMO) { C.cosmo = m; if (C.model === "mean" || C.compare) drawFc(); } }).catch(() => {});
     const W = fcWindows(F.t);
     C.W = W;
     box.replaceChildren();
@@ -1153,7 +1265,7 @@
         h("a", { href: "https://ims.gov.il/he/Forecasts", target: "_blank", rel: "noopener" }, "תחזית רשמית ↗")),
       h("div", { class: "src" }, `המודלים: ${MODELS.map(m => `${m[1]} (${m[3]})`).join(", ")}. דרך `,
         h("a", { href: "https://open-meteo.com", target: "_blank", rel: "noopener" }, "Open-Meteo"),
-        `, עודכן ${timeLbl(F.at)}. כשהמודלים חלוקים, התחזית לא בטוחה. כשרובם מסכימים, סביר שזה יקרה.`));
+        `, עודכן ${timeLbl(F.at)}. כשהמודלים חלוקים, התחזית לא בטוחה. הממוצע היומי נותן ל־COSMO משקל כפול כשיש ריצה עדכנית המכסה את כל החלון. בקצה היום חלון COSMO מחולק יחסית לזמן. בשאר הזמנים מוצג ממוצע של שלושת המודלים האחרים.`));
     drawFc();
     if (S.pt) fcPoint();
   }
@@ -1161,12 +1273,14 @@
   function drawFc() {
     const C = S.fc; if (!C.F || S.tab !== "fc") return;
     const win = fcWin(); if (!win) return;
-    const vals = fcField(C.F, C.model, win);
+    const cosmo = cosmoWindow(C, win);
+    C.cosmoUsed = Boolean(cosmo && C.model === "mean");
+    const vals = fcField(C.F, C.model, win, cosmo, C.g);
     const long = C.mode === "day" && win.d === "all";
     const scale = C.mode === "3h" ? SCALES.short : long ? SCALES.mid : SCALES.short;
     showField(gridField(C.g), vals, scale);
     const leg = $("wx-fleg");
-    if (leg) leg.replaceChildren(rainLegend(scale, `${modelName(C.model)} · ${C.mode === "day" ? win.lbl : "3 שעות"} (מ״מ)`));
+    if (leg) leg.replaceChildren(rainLegend(scale, `${C.cosmoUsed ? "ממוצע משוקלל · COSMO ×2" : modelName(C.model)} · ${C.mode === "day" ? win.lbl : "3 שעות"} (מ״מ)`));
     const tm = $("wx-ftm");
     if (tm && C.mode === "3h") { tm.replaceChildren(`${timeLbl(win.t0)}–${timeLbl(win.t1)}`, h("small", {}, fullLbl(win.t0).split(" · ")[0])); const p = $("wx-fpos"); if (p) p.value = String(C.step); }
     fcBarSync(win);
@@ -1177,7 +1291,7 @@
       if (C.compare) {
         const grid = h("div", { class: "minis" });
         for (const [m, n] of [...MODELS.map(x => [x[0], x[1]]), ["mean", "ממוצע"]]) {
-          const v = fcField(C.F, m, win), inl = v.filter((x, k) => x != null && insideOutline(C.g, C.g.pts[k][1], C.g.pts[k][0]));
+          const v = fcField(C.F, m, win, cosmo, C.g), inl = v.filter((x, k) => x != null && insideOutline(C.g, C.g.pts[k][1], C.g.pts[k][0]));
           const avg = inl.reduce((s, x) => s + x, 0) / (inl.length || 1), mx = Math.max(0, ...inl);
           grid.append(h("button", { type: "button", "aria-pressed": String(C.model === m), onclick: () => { C.model = m; render(); } },
             paint(C.g, v, scale, 76, { mini: true }), n, h("small", {}, `${mm(avg)} · עד ${mm(mx)}`)));
@@ -1210,10 +1324,10 @@
         P = { a, e, at: Date.now() };
         ptCache.set(key, P);
       }
-      if (!S.pt || `${S.pt.lat.toFixed(2)},${S.pt.lng.toFixed(2)}` !== key) return;
+      if (S.tab !== "fc" || S.fc.model === COSMO || !S.pt || `${S.pt.lat.toFixed(2)},${S.pt.lng.toFixed(2)}` !== key) return;
       S.fc.P = P;
       fcPointRefresh();
-    } catch { box.className = "warn"; box.replaceChildren("לא הצלחתי להביא את התחזית לנקודה."); }
+    } catch { if (box.isConnected && S.fc.model !== COSMO) { box.className = "warn"; box.replaceChildren("לא הצלחתי להביא את התחזית לנקודה."); } }
   }
   function fcPointRefresh() {
     areaSync();
@@ -1331,7 +1445,7 @@
     const body = h("div", { class: "tp-b" });
     panel.classList.toggle("rdr", floats()); panel.classList.toggle("t-fc", S.tab === "fc");
     panel.replaceChildren(h("button", { class: "grab", type: "button", "aria-label": "הגדלה / הקטנה", onclick: () => { const i = ORDER.indexOf(panel.dataset.sheet || "half"); sheet(ORDER[(i + 1) % 3]); } }),
-      ...(S.tab === "radar" ? [floatBar()] : S.tab === "fc" ? [fcBar()] : []), head, tabs, body);
+      ...(S.tab === "radar" ? [floatBar()] : S.tab === "fc" && S.fc.model !== COSMO ? [fcBar()] : []), head, tabs, body);
     syncFloat();
     if (S.tab === "radar") renderRadar(body); else if (S.tab === "hist") renderHist(body); else renderFc(body);
     if (S.tab === "radar" && S.radar.frames.length) { radarUI(); radarShow(S.radar.i); }
@@ -1394,7 +1508,7 @@
     if (fly) map.easeTo({ center: [ll.lng, ll.lat], zoom: Math.max(map.getZoom(), 8.5) });
     if (panel.dataset.sheet === "peek") sheet("half");
     if (S.tab === "hist") { if ($("wx-pt")) histPoint(); else render(); $("wx-pt")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
-    else if (S.tab === "fc") { if ($("wx-pt")) fcPoint(); else render(); $("wx-pt")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+    else if (S.tab === "fc") { if ($("wx-pt")) { if (S.fc.model === COSMO) cosmoPoint(); else fcPoint(); } else render(); $("wx-pt")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
   }
   btn.addEventListener("click", () => S.open && !S.min ? close() : S.open ? restore() : open());
 

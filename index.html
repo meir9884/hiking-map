@@ -2815,7 +2815,7 @@ function tilesFor(b, z0, z1) {
 }
 // everything besides map tiles that the page needs with no network: data, scripts, fonts for labels, icons
 function offlineExtras() {
-  const urls = ["./", "index.html", "planner.js?v=20", "flood.js?v=13", "weather.js?v=38", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
+  const urls = ["./", "index.html", "planner.js?v=20", "flood.js?v=13", "weather.js?v=39", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
     ...["streams", "basins_main", "basins_main_labels", "basins_sub", "basins_sub_labels", "pois", "trails", "zones", "meet", "parking", "flood"].map(n => `data/${n}.js`)];
   for (const sc of document.querySelectorAll("script[src], link[rel=stylesheet][href]")) urls.push(sc.src || sc.href);
   const st = map.getStyle(), gl = st?.glyphs;
@@ -2966,7 +2966,7 @@ window.HF = { wxEither, wxStatic, sheetDrag, safeInset, syncQuick, fitPad, map, 
 </script>
 <script src="planner.js?v=20"></script>
 <script src="flood.js?v=13"></script>
-<script src="weather.js?v=38"></script>
+<script src="weather.js?v=39"></script>
 <script>document.getElementById("wx-open")?.addEventListener("click", () => window.HFWeather?.open("radar"));</script>
 </body>
 </html>
