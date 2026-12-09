@@ -45,6 +45,10 @@
   css.textContent = `
   #wx-btn[aria-expanded=true] { background: var(--ink); color: #fff; }
   .wxp .tp-b { padding-bottom: 20px; }
+  .wxp .wx-hist-body { min-inline-size: 0; overflow-x: hidden; }
+  .wxp .hist-dates label, .wxp .hist-dates input[type="date"] { min-inline-size: 0; max-inline-size: 100%; }
+  .wxp .hist-dates input[type="date"] { display: block; inline-size: 100%; }
+  @media (max-width: 450px) { .wxp .hist-dates { grid-template-columns: minmax(0,1fr); } }
   .wxp .tabs { margin: 0 16px 10px; }
   .wxp .ctl { display: flex; align-items: center; gap: 8px; margin: 2px 0 8px; }
   .wxp .ctl input[type=range] { flex: 1; min-width: 0; accent-color: var(--water); }
@@ -990,7 +994,7 @@
     if (H.period === "custom") {
       const today = ilDate(Date.now());
       if (!H.from) { H.from = addDays(today, -6); H.to = today; }
-      body.append(h("div", { class: "row2" },
+      body.append(h("div", { class: "row2 hist-dates" },
         h("label", { class: "f" }, h("h4", {}, "מתאריך"), h("input", { type: "date", value: H.from, max: today, min: "2025-11-25", onchange: e => { radarJumpBack = null; radarJumpDay = null; H.from = e.target.value; render(); } })),
         h("label", { class: "f" }, h("h4", {}, "עד תאריך"), h("input", { type: "date", value: H.to, max: today, min: "2025-11-25", onchange: e => { radarJumpBack = null; radarJumpDay = null; H.to = e.target.value; render(); } }))));
     }
@@ -1331,7 +1335,7 @@
     box.append(h("div", { class: "hist-drill-top" }, h("b", {}, "גשם לפי ימים"), h("small", {}, "לחיצה על יום פותחת וסוגרת פירוט")), strip, slides);
     if (initialDay) {
       const row = days.find(row => row.d === initialDay);
-      if (row) queueMicrotask(() => { if (box.isConnected) { setDay(row, true); box.scrollIntoView({block:"nearest"}); } });
+      if (row) queueMicrotask(() => { if (box.isConnected) { setDay(row, true); scrollHistoryTo(box); } });
     }
     return box;
   }
@@ -1689,6 +1693,17 @@
     dismiss: () => { minimize(); HF.syncQuick(); },
     stops: () => { const i = HF.safeInset(); return { peek: floats() ? 84 : 178 + i.bottom, half: innerHeight * .46, full: innerHeight - 70 - i.top - i.bottom }; } });
 
+  // scrollIntoView can also shift the RTL panel horizontally on WebKit.
+  function scrollHistoryTo(target) {
+    const scroller = target?.closest(".wx-hist-body");
+    if (!scroller) return;
+    const outer = scroller.getBoundingClientRect(), inner = target.getBoundingClientRect();
+    const top = outer.top + scroller.clientTop, bottom = top + scroller.clientHeight;
+    scroller.scrollLeft = 0;
+    if (inner.top < top || inner.height > scroller.clientHeight) scroller.scrollTop += inner.top - top;
+    else if (inner.bottom > bottom) scroller.scrollTop += inner.bottom - bottom;
+  }
+
   function render() {
     histLocalMode();
     const scrollY = panel.querySelector(".tp-b")?.scrollTop || 0;
@@ -1703,7 +1718,7 @@
     const TABS = S.tab === "fc" ? [["fc", "תחזית מודלים"], ["flood", "שיטפונות"]] : [["radar", "מכ״ם"], ["hist", "גשם שירד"]];
     const tabs = h("div", { class: "seg tabs" }, ...TABS.map(([v, t]) =>
       h("button", { type: "button", "aria-pressed": String(S.tab === v), onclick: () => v === "flood" ? toFlood() : setTab(v) }, t)));
-    const body = h("div", { class: "tp-b" });
+    const body = h("div", { class: S.tab === "hist" ? "tp-b wx-hist-body" : "tp-b" });
     panel.classList.toggle("rdr", floats()); panel.classList.toggle("t-fc", S.tab === "fc");
     panel.replaceChildren(h("button", { class: "grab", type: "button", "aria-label": "הגדלה / הקטנה", onclick: () => { const i = ORDER.indexOf(panel.dataset.sheet || "half"); sheet(ORDER[(i + 1) % 3]); } }),
       ...(S.tab === "radar" ? [floatBar()] : S.tab === "fc" ? [fcBar()] : []), head, tabs, body);
@@ -1768,7 +1783,7 @@
     if (!noPin) S.marker = new maplibregl.Marker({ color: "#111827", scale: 0.7 }).setLngLat([ll.lng, ll.lat]).addTo(map);
     if (fly) map.easeTo({ center: [ll.lng, ll.lat], zoom: Math.max(map.getZoom(), 8.5) });
     if (panel.dataset.sheet === "peek") sheet("half");
-    if (S.tab === "hist") { if ($("wx-pt")) histPoint(); else render(); $("wx-pt")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+    if (S.tab === "hist") { if ($("wx-pt")) histPoint(); else render(); scrollHistoryTo($("wx-pt")); }
     else if (S.tab === "fc") { if ($("wx-pt")) { if (S.fc.model === COSMO) cosmoPoint(); else fcPoint(); } else render(); $("wx-pt")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
   }
   btn.addEventListener("click", () => S.open && !S.min ? close() : S.open ? restore() : open());
