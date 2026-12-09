@@ -297,7 +297,7 @@
       }
       x.putImageData(id, 0, 0); img = c.toDataURL();
     } catch { if (tok !== satTok) return; satStatus(`דרום הערבה ואילת: אין כרגע נתוני לוויין (${when}).`, false); return; }
-    satStatus(wet < 3 ? `דרום הערבה ואילת (לוויין, ${when}): אין גשם.` : `דרום הערבה ואילת (לוויין, ${when}): יש גשם, עד כ-${max < 1 ? "1" : Math.round(max)} מ״מ לשעה.`, wet >= 3);
+    satStatus(wet < 3 ? `דרום הערבה ואילת (לוויין, ${when}): לא זוהה אות גשם בלוויין.` : `דרום הערבה ואילת (לוויין, ${when}): יש גשם, עד כ-${max < 1 ? "1" : Math.round(max)} מ״מ לשעה.`, wet >= 3);
     const coordinates = [[SAT.w, SAT.n], [SAT.e, SAT.n], [SAT.e, SAT.s], [SAT.w, SAT.s]];
     const src = map.getSource(SAT_ID);
     if (src) { src.updateImage({ url: img, coordinates }); return; }
@@ -899,8 +899,8 @@
     unknown: "נתוני מכ״ם"
   })[mode] || "נתוני מכ״ם";
   const hourT = name => ilTime(`${name.slice(0, 4)}-${name.slice(4, 6)}-${name.slice(6, 8)}`, `${name.slice(8, 10)}:00`);
-  async function radarCompute(H) {
-    const ix = await rdIndex(), n = ix.w * ix.h, F = { kind: "r", w: ix.w, h: ix.h, corners: ix.corners }, today = ilDate(Date.now());
+  async function radarCompute(H, { allowEmpty = false, index = null } = {}) {
+    const ix = index || await rdIndex(), n = ix.w * ix.h, F = { kind: "r", w: ix.w, h: ix.h, corners: ix.corners }, today = ilDate(Date.now());
     const partial = new Set(ix.partial || []), stamp = ix.updated;
     if (ix.calv !== 1) throw new Error("Unknown radar calibration format");
     const read = async (path, unit, mode, tag) => {
@@ -939,7 +939,7 @@
     const monthRows = await Promise.all([...months].map(async ([m, mode]) =>
       ({ d: m, month: true, mode, v: await read(`m/${m}.png`, ix.units.m, mode, stamp) })));
     rows.push(...monthRows);
-    const dayRows = await Promise.all(list.filter(d => !months.has(d.slice(0, 7))).map(async d => {
+    async function readDay(d) {
       // A partially gauged legacy day already combines the two bases. When all
       // hourly files still exist, undo the prior on only the ungauged hours.
       const hs = hoursBy.get(d), mode = modeForDay(d);
@@ -952,10 +952,14 @@
         return { d, mode: radarBasis(hr), v: sumArrays(hr, n), part: d === today || hs.length < 24 || hr.some(r => r.part) };
       }
       return { d, v: null };
+    }
+    const dayRows = await Promise.all(list.filter(d => !months.has(d.slice(0, 7))).map(d => {
+      const job = readDay(d);
+      return allowEmpty ? job.catch(() => ({ d, v: null })) : job;
     }));
     for (const r of dayRows) { if (!r.v) missing++; rows.push(r); }
     rows.sort((a, b) => a.d < b.d ? -1 : 1);
-    if (!rows.some(r => r.v)) throw new Error("No usable radar data for period");
+    if (!allowEmpty && !rows.some(r => r.v)) throw new Error("No usable radar data for period");
     const vals = sumArrays(rows, n);
     const first = ix.days[0];
     return { F, vals, rows: long ? byMonthArr(rows, n) : rows, basis: radarBasis(rows), scale: scaleFor(list.length),
@@ -981,14 +985,14 @@
 
   async function renderHist(body) {
     const H = S.hist; H.src ||= "radar";
-    body.append(h("div", { class: "seg", style: "margin:0 0 6px" }, ...SOURCES.map(([v, t]) => h("button", { type: "button", "aria-pressed": String(H.src === v), onclick: () => { H.src = v; render(); } }, t))));
-    body.append(h("div", { class: "chips" }, ...PERIODS.map(([v, t]) => h("button", { class: "chip", type: "button", "aria-pressed": String(H.period === v), onclick: () => { H.period = v; render(); } }, t))));
+    body.append(h("div", { class: "seg", style: "margin:0 0 6px" }, ...SOURCES.map(([v, t]) => h("button", { type: "button", "aria-pressed": String(H.src === v), onclick: () => { radarJumpBack = null; radarJumpDay = null; H.src = v; render(); } }, t))));
+    body.append(h("div", { class: "chips" }, ...PERIODS.map(([v, t]) => h("button", { class: "chip", type: "button", "aria-pressed": String(H.period === v), onclick: () => { radarJumpBack = null; radarJumpDay = null; H.period = v; render(); } }, t))));
     if (H.period === "custom") {
       const today = ilDate(Date.now());
       if (!H.from) { H.from = addDays(today, -6); H.to = today; }
       body.append(h("div", { class: "row2" },
-        h("label", { class: "f" }, h("h4", {}, "מתאריך"), h("input", { type: "date", value: H.from, max: today, min: "2025-11-25", onchange: e => { H.from = e.target.value; render(); } })),
-        h("label", { class: "f" }, h("h4", {}, "עד תאריך"), h("input", { type: "date", value: H.to, max: today, min: "2025-11-25", onchange: e => { H.to = e.target.value; render(); } }))));
+        h("label", { class: "f" }, h("h4", {}, "מתאריך"), h("input", { type: "date", value: H.from, max: today, min: "2025-11-25", onchange: e => { radarJumpBack = null; radarJumpDay = null; H.from = e.target.value; render(); } })),
+        h("label", { class: "f" }, h("h4", {}, "עד תאריך"), h("input", { type: "date", value: H.to, max: today, min: "2025-11-25", onchange: e => { radarJumpBack = null; radarJumpDay = null; H.to = e.target.value; render(); } }))));
     }
     const box = h("div", {}, h("div", { class: "empty" }, SPIN(), H.src === "radar" ? " מחבר את תמונות המכ״ם…" : " מחשב כמה גשם ירד…"));
     body.append(box);
@@ -1047,7 +1051,7 @@
         h("div", { class: "src" }, "מדי גשם של השירות המטאורולוגי. המספרים על המפה הם המדידות עצמן."));
     } catch (e) { console.warn(e); }
   }
-  // which streams probably flowed, a day at a time (the flood rules on the rain that fell)
+  // Estimated runoff potential, not an observed flood.
   const FELL = { p: null, at: 0, day: null, shown: false };
   async function histFell(tok) {
     const sec = $("wx-fell"); if (!sec || !window.HFFlood?.fell) return;
@@ -1056,25 +1060,89 @@
       if (!FELL.p || Date.now() - FELL.at > 10 * 60e3) { FELL.at = Date.now(); FELL.p = window.HFFlood.fell().catch(e => { FELL.p = null; throw e; }); }
       const r = await FELL.p; if (tok !== S.tok || S.keep || S.pt || !$("wx-fell")) return;
       const today = ilDate(Date.now()), days = r.days.slice().reverse();
-      if (!days.some(x => x.d === FELL.day)) FELL.day = (days.find(x => x.streams.length) || days[0])?.d;
+      if (!days.some(x => x.d === FELL.day)) FELL.day = (days.find(x => x.available) || days[0])?.d;
       const cur = days.find(x => x.d === FELL.day); if (!cur) return;
       const LV = window.HFFlood.LV, name = d => d === today ? "היום" : d === addDays(today, -1) ? "אתמול" : dayLbl(d);
-      sec.replaceChildren(h("h4", {}, "נחלים שכנראה זרמו"),
+      sec.replaceChildren(h("h4", {}, "פוטנציאל זרימה לפי אומדן הגשם"),
         h("div", { class: "chips" }, ...days.map(x => h("button", { class: "chip", type: "button", "aria-pressed": String(x.d === FELL.day), onclick: () => { FELL.day = x.d; const c = days.find(y => y.d === x.d); if (FELL.shown) window.HFFlood.showList(c.xs); histFell(S.tok); } }, `${name(x.d)}${x.streams.length ? " · " + x.streams.length : ""}`))),
         cur.streams.length
           ? h("ul", { class: "fell" }, ...cur.streams.slice(0, FELL.all ? 400 : 12).map(s => h("li", {}, h("button", { type: "button", onclick: () => { FELL.shown = true; window.HFFlood.showList(cur.xs); const c = s.xs.flatMap(x => x.r.line), b = c.reduce((b, p) => [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])], [99, 99, 0, 0]); map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: HF.fitPad ? HF.fitPad() : 60, maxZoom: 12.5, duration: 600 }); histFell(S.tok); } },
               h("i", { style: `background:${LV[s.lvl - 1].c}` }), h("span", {}, s.name), h("span", { class: "v" }, LV[s.lvl - 1].t)))))
-          : h("div", { class: "an" }, `לפי כמות הגשם, לא סביר שזרמו נחלים ${cur.d === today ? "היום עד עכשיו" : "ביום הזה"}.`),
+          : h("div", { class: "an" }, !cur.available || cur.part || cur.limited
+              ? "הנתונים חסרים או חלקיים; אין די מידע לקבוע פוטנציאל זרימה."
+              : "באזורים שנבדקו לא זוהה פוטנציאל זרימה לפי החישוב. זה לא אישור שהנחלים בטוחים."),
         cur.streams.length > 12 && !FELL.all ? h("button", { class: "lnk", type: "button", onclick: () => { FELL.all = true; histFell(S.tok); } }, `עוד ${cur.streams.length - 12} נחלים`) : null,
         cur.streams.length ? h("button", { class: "lnk", type: "button", onclick: () => { FELL.shown = !FELL.shown; if (FELL.shown) window.HFFlood.showList(cur.xs); else window.HFFlood.hideList(); histFell(S.tok); } }, FELL.shown ? "הסרה מהמפה" : "הצגת כולם על המפה") : null,
-        h("div", { class: "src" }, `חישוב, לא תצפית: כמות הגשם שירדה באגן של כל נחל (מכ״ם מתוקן לפי מדי גשם) מול מה שהקרקע סופגת${cur.d === today ? `, לפי ${cur.hours} השעות שעברו היום` : ""}. בגשם מקומי מאוד או אחרי כמה ימי גשם רצופים החישוב יכול לטעות.`));
-    } catch (e) { console.warn(e); }
+        cur.streams.length && (cur.part || cur.limited) ? h("div", {class:"an"}, "הכיסוי חלקי; הרשימה לא כוללת מקומות שאין להם מספיק נתונים.") : null,
+        h("div", { class: "src" }, "אומדן לפי מכ״ם וספיגת הקרקע, לא דיווח על זרימה בפועל. ", h("a", {href:"https://ims.gov.il/he/warning", target:"_blank", rel:"noopener"}, "לאזהרות הרשמיות")));
+    } catch (e) {
+      if (tok === S.tok && sec.isConnected && !S.keep && !S.pt) {
+        FELL.shown = false; window.HFFlood.hideList();
+        sec.replaceChildren(h("h4", {}, "פוטנציאל זרימה לפי אומדן הגשם"),
+          h("div", {class:"an"}, "אין כרגע אומדן מעודכן. אי אפשר להסיק מכך שאין זרימה."));
+      }
+    }
   }
   const insideOutline = (g, x, y) => { let c = false; const P = g.outline; for (let k = 0; k < P.length - 1; k++) { const [x1, y1] = P[k], [x2, y2] = P[k + 1]; if ((y1 > y) !== (y2 > y) && x < (x2 - x1) * (y - y1) / (y2 - y1) + x1) c = !c; } return c; };
   const nearCity = (la, lo) => CITIES.reduce((b, c) => { const d = Math.hypot((c[2] - lo) * 0.85, c[1] - la); return d < b[1] ? [c[0], d] : b; }, ["", 9])[0];
 
   function histLocalMode() { panel.classList.toggle("hist-local", S.tab === "hist" && Boolean(S.pt || S.keep)); }
   const rainValue = v => v > 0 && v < 0.05 ? "פחות מ־0.1" : mm(v);
+  // This is an observed-radar lookup, independent of the displayed period/model.
+  const LAST_RADAR_MIN = 0.1;
+  async function findLatestRadarDay(aggregate, stillCurrent) {
+    const ix = await rdIndex();
+    if (ix.calv !== 1) throw new Error("Unknown radar calibration format");
+    const today = ilDate(Date.now()), asDay = hour => `${hour.slice(0,4)}-${hour.slice(4,6)}-${hour.slice(6,8)}`;
+    const archive = [...(ix.days || []), ...(ix.hours || []).map(asDay)].filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= today).sort();
+    if (!archive.length) return { known: 0 };
+    const since = archive[0], through = archive.at(-1);
+    let gaps = through < today, known = 0, partial = false;
+    for (let to = through; to >= since;) {
+      if (!stillCurrent()) return null;
+      const from = [since, addDays(to, -5)].sort().at(-1);
+      const {F, rows} = await radarCompute({period:"custom", from, to}, {allowEmpty:true, index:ix});
+      if (!stillCurrent()) return null;
+      for (const row of [...rows].reverse()) {
+        const v = row.v ? aggregate(F, row.v)?.mean : null;
+        if (!Number.isFinite(v)) { gaps = true; continue; }
+        known++;
+        if (v >= LAST_RADAR_MIN - 1e-6) return {day:row.d, v, part:row.part, since, through, known, gaps, partial};
+        if (row.part) partial = true;
+      }
+      to = addDays(from, -1);
+    }
+    return {since, through, known, gaps, partial};
+  }
+  function lastRadarCard(aggregate, jump) {
+    const box = h("div", {class:"sub", "aria-live":"polite"}, "בודק מתי זוהה כאן גשם במכ״ם…");
+    // Start after the attached card is in the document, not during its construction.
+    queueMicrotask(() => findLatestRadarDay(aggregate, () => box.isConnected).then(result => {
+      if (!box.isConnected || !result) return;
+      const date = d => d.split("-").reverse().map(Number).join(".");
+      const note = result.gaps || result.partial ? "יש ימים חסרים או חלקיים." : "";
+      if (result.day) {
+        box.replaceChildren(
+          h("div", {}, "גשם אחרון שזוהה במכ״ם", " · ", h("strong", {}, date(result.day)),
+            ` · ${mm(result.v)} מ״מ${result.part ? " (יום חלקי)" : ""}`),
+          h("button", {class:"hist-back", type:"button", onclick:() => jump(result.day)}, "ליום הזה ←"),
+          note ? h("div", {class:"hist-day-note"}, note) : null);
+      } else {
+        box.replaceChildren(h("small", {}, result.known
+          ? `לא זוהה כאן גשם של 0.1 מ״מ ומעלה בנתונים הזמינים (${date(result.since)} עד ${date(result.through)}). ${note}`
+          : "אין כאן מספיק נתוני מכ״ם כדי לקבוע מתי זוהה לאחרונה גשם."));
+      }
+    }).catch(() => { if (box.isConnected) box.replaceChildren(h("small", {}, "לא הצלחתי לבדוק את הגשם האחרון. אפשר לנסות שוב בפתיחת הכרטיס.")); }));
+    return box;
+  }
+  let radarJumpDay = null, radarJumpBack = null;
+  function jumpToLastRadar(day) {
+    const H = S.hist;
+    if (!radarJumpBack) radarJumpBack = {src:H.src, period:H.period, from:H.from, to:H.to};
+    radarJumpDay = day;
+    Object.assign(H, {src:"radar", period:"custom", from:day, to:day});
+    render();
+  }
   async function histPoint() {
     histLocalMode(); areaSync();
     const H = S.hist, box = $("wx-pt"); if (!box || !H.vals || !S.pt) return;
@@ -1085,14 +1153,6 @@
     if (v == null) { box.className = "warn"; box.replaceChildren(P ? "המקום מחוץ לאזור שיש לו נתוני גשם." : "הנקודה מחוץ לאזור שיש לו נתוני גשם."); return; }
     const rows = (H.rows || []).map(x => ({ d: x.d, hour: x.hour, month: x.month, part: x.part, v: x.v ? val(F, x.v)?.mean ?? null : null }));
     const daysOnly = rows.filter(x => !x.hour && !x.month);
-    const wet = daysOnly.filter(x => x.v != null && x.v >= 1);
-    const top = daysOnly.filter(x => x.v != null).sort((a, b) => b.v - a.v)[0];
-    const lastWet = [...daysOnly].reverse().find(x => x.v != null && x.v >= 1);
-    const parts = [];
-    if (daysOnly.length > 1) parts.push(`${wet.length} ימי גשם (מעל 1 מ״מ)`);
-    if (top && top.v >= 1 && daysOnly.length > 1) parts.push(`הכי גשום: ${dayLbl(top.d)}, ${mm(top.v)} מ״מ`);
-    if (lastWet && daysOnly.length > 1) parts.push(`גשם אחרון: ${lastWet.d === ilDate(Date.now()) ? "היום" : dayLbl(lastWet.d)}`);
-    const other = h("div", { class: "sub", style: "opacity:.75" });
     const unit = `מ״מ ${P ? "בממוצע " + areaWord(K) + " · " : ""}${H.src === "radar" ? radarLabel(H.basis) : "לפי המודל"}`;
     const available = rows.filter(r => r.v != null);
     const incomplete = rows.some(r => r.v == null || r.part);
@@ -1100,8 +1160,7 @@
       : v === 0 && H.src === "radar" ? "לא זוהה גשם במכ״ם בנתונים הזמינים."
       : v > 0 && v < 0.5 && H.src === "radar" ? "אומדן מכ״ם נמוך."
       : "";
-    const subs = [P && A.max > 0 ? `הנקודה הגשומה ביותר: ${rainValue(A.max)} מ״מ` : "", reading, parts.join(" · "),
-      incomplete ? "בחלק מהתקופה הנתונים חסרים או חלקיים." : ""].filter(Boolean);
+    const subs = [reading, incomplete ? "בחלק מהתקופה הנתונים חסרים או חלקיים." : ""].filter(Boolean);
     S.share = { title: K ? K.name : "", big: available.length ? rainValue(v) : "—", unit, subs, rows };
     box.className = "pt";
     box.replaceChildren(
@@ -1109,15 +1168,44 @@
       placeTitle(lat, lng, true),
       h("div", { class: "big" }, available.length ? rainValue(v) : "—", h("span", { style: "font-size:15px;font-weight:500" }, " " + unit)),
       ...subs.map(t => h("div", { class: "sub" }, t)),
-      other,
-      daysOnly.length ? historyDayDrill(rows, H.src, val) : rows.length > 1 ? barChart(rows, H.scale) : null);
-    // the other source, for comparison
-    try {
-      const request = { ...H }, tok = S.tok;
-      const o = request.src === "radar" ? await modelCompute(request) : await radarCompute(request);
-      const ov = val(o.F, o.vals)?.mean;
-      if (ov != null && tok === S.tok && S.pt?.lat === lat && S.pt?.lng === lng) other.textContent = `${H.src === "radar" ? "לפי המודל" : radarLabel(o.basis)}: ${mm(ov)} מ״מ. ` + (Math.max(v, ov) >= 3 && Math.max(v, ov) / (Math.min(v, ov) + 0.5) > 2 ? "יש פער בין האומדנים; הוא לא אומת במדידה באגן." : "");
-    } catch { }
+      radarJumpBack ? h("button", {class:"hist-back", type:"button", onclick:() => {
+        Object.assign(S.hist, radarJumpBack); radarJumpBack = null; radarJumpDay = null; render();
+      }}, "חזרה לטווח הקודם ←") : lastRadarCard(val, jumpToLastRadar),
+      daysOnly.length ? historyDayDrill(rows, H.src, val, radarJumpDay) : rows.length > 1 ? barChart(rows, H.scale) : null,
+      historyCompare({ ...H }, val, v, incomplete));
+    radarJumpDay = null;
+  }
+  function historyCompare(request, aggregate, primary, primaryPartial) {
+    const result = h("div", {class:"sub", role:"status", "aria-live":"polite"});
+    let ready = false, busy = false;
+    const details = h("details", {class:"sub", ontoggle:async () => {
+      if (!details.open || busy || ready) return;
+      busy = true; result.textContent = "טוען את המקור הנוסף…";
+      try {
+        const data = request.src === "radar" ? await modelCompute(request) : await radarCompute(request);
+        if (!details.isConnected) return;
+        const v = aggregate(data.F, data.vals)?.mean;
+        const names = request.src === "radar" ? ["אומדן מכ״ם", "אומדן המודל"] : ["אומדן המודל", radarLabel(data.basis)];
+        if (!Number.isFinite(v) || !data.rows?.some(row => row.v)) {
+          result.textContent = "אין מספיק נתונים להשוואה לתקופה הזו."; return;
+        }
+        if (["1h","3h","24h","3d"].includes(request.period) && request.src === "model") {
+          result.textContent = "לטווח הזה מקורות הנתונים אינם מכסים בהכרח אותן שעות. להשוואה מדויקת יותר בחרו תאריכים.";
+          ready = true; return;
+        }
+        const comparisonPartial = data.rows.some(row => !row.v || row.part);
+        const note = primaryPartial || comparisonPartial || ["1h","3h","24h","3d"].includes(request.period)
+          ? "הכיסוי בין המקורות עשוי להיות שונה."
+          : "שני המספרים הם אומדנים, לא מדידה בשטח.";
+        result.replaceChildren(
+          h("div", {}, `${names[0]}: ${rainValue(primary)} מ״מ`),
+          h("div", {}, `${names[1]}: ${rainValue(v)} מ״מ`),
+          h("div", {class:"hist-day-note"}, note));
+        ready = true;
+      } catch { if (details.isConnected) result.textContent = "המקור הנוסף לא זמין כרגע."; }
+      finally { busy = false; }
+    }}, h("summary", {class:"hist-back", style:"width:fit-content"}, "השוואת מקורות"), result);
+    return details;
   }
   // Archived observed hours are never substituted with modeled hours.
   const archiveDayFiles = { "2026-12-02": "radar-hours-2026-12-02.json" };
@@ -1182,7 +1270,7 @@
     return { slots };
   }
 
-  function historyDayDrill(rows, source, aggregate) {
+  function historyDayDrill(rows, source, aggregate, initialDay = null) {
     const days = rows.filter(r => !r.hour && !r.month);
     const box = h("div", { class: "hist-drill", dir: "rtl" });
     const overview = h("div", { class: "hist-slide hist-overview", "aria-hidden": "false" });
@@ -1241,6 +1329,10 @@
       overview.append(h("div", { style: "position:relative" }, chart, hit));
     }
     box.append(h("div", { class: "hist-drill-top" }, h("b", {}, "גשם לפי ימים"), h("small", {}, "לחיצה על יום פותחת וסוגרת פירוט")), strip, slides);
+    if (initialDay) {
+      const row = days.find(row => row.d === initialDay);
+      if (row) queueMicrotask(() => { if (box.isConnected) { setDay(row, true); box.scrollIntoView({block:"nearest"}); } });
+    }
     return box;
   }
 
