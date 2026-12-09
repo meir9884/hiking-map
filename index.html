@@ -486,7 +486,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-3.5-4.2-6-7.3-6-10.5a6 6 0 0 1 12 0c0 3.200-2.500 6.300-6 10.500z" opacity=".55"/><path d="M12 13V5M9 8l3-3 3 3"/></svg>אגן מעל נקודה</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
   <button type="button" id="intro-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.600 9.300a2.500 2.500 0 1 1 3.600 2.300c-.800.500-1.200 1-1.200 1.900M12 17h.01"/></svg>מה אפשר לעשות כאן</button>
-  <div class="ver">גרסה 95</div>
+  <div class="ver">גרסה 96</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -549,7 +549,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
     <div class="credits" id="credits"><b>מקורות המפה והנתונים</b><span id="credits-txt"></span></div>
-    <div class="ver">גרסה 95</div>
+    <div class="ver">גרסה 96</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -2815,7 +2815,7 @@ function tilesFor(b, z0, z1) {
 }
 // everything besides map tiles that the page needs with no network: data, scripts, fonts for labels, icons
 function offlineExtras() {
-  const urls = ["./", "index.html", "planner.js?v=20", "flood.js?v=13", "weather.js?v=40", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
+  const urls = ["./", "index.html", "planner.js?v=20", "flood.js?v=13", "weather.js?v=41", "data/wxgrid.json", "manifest.webmanifest", "icon.png", "data/ims.json",
     ...["streams", "basins_main", "basins_main_labels", "basins_sub", "basins_sub_labels", "pois", "trails", "zones", "meet", "parking", "flood"].map(n => `data/${n}.js`)];
   for (const sc of document.querySelectorAll("script[src], link[rel=stylesheet][href]")) urls.push(sc.src || sc.href);
   const st = map.getStyle(), gl = st?.glyphs;
@@ -2966,7 +2966,7 @@ window.HF = { wxEither, wxStatic, sheetDrag, safeInset, syncQuick, fitPad, map, 
 </script>
 <script src="planner.js?v=20"></script>
 <script src="flood.js?v=13"></script>
-<script src="weather.js?v=40"></script>
+<script src="weather.js?v=41"></script>
 <script>document.getElementById("wx-open")?.addEventListener("click", () => window.HFWeather?.open("radar"));</script>
 </body>
 </html>

@@ -84,6 +84,28 @@
   .wxp .pt .x { float: left; border: 0; background: rgba(255,255,255,.14); color: #fff; border-radius: 999px; padding: 4px 10px; font-size: 12px; }
   .wxp .an { background: #eef6ff; color: #1e3a8a; border-radius: 10px; padding: 9px 11px; font-size: 13px; line-height: 1.6; margin: 8px 0; }
   .wxp .an b { font-weight: 600; }
+  .wxp.hist-local .hist-national { display: none; }
+  .wxp .hist-drill { margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.16); }
+  .wxp .hist-drill-top, .wxp .hist-day-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .wxp .hist-drill-top { margin-bottom: 6px; font-size: 13px; }
+  .wxp .hist-drill-top small, .wxp .hist-day-note { color: #c6d3e5; font-size: 11px; line-height: 1.5; }
+  .wxp .hist-day-strip { display: flex; gap: 5px; overflow-x: auto; overscroll-behavior-inline: contain; padding: 3px 2px 6px; direction: rtl; }
+  .wxp .hist-day-chip, .wxp .hist-back { flex: none; border: 1px solid #536078; color: #fff; background: #202e43; font: inherit; font-size: 11px; padding: 5px 8px; min-height: 32px; border-radius: 8px; cursor: pointer; }
+  .wxp .hist-day-chip[aria-pressed=true] { background: #e5f1ff; color: #132842; border-color: #e5f1ff; }
+  .wxp .hist-day-chip b { display: block; font-variant-numeric: tabular-nums; font-size: 12px; }
+  .wxp .hist-slides { display: grid; grid-template-columns: minmax(0,1fr); overflow: hidden; direction: rtl; }
+  .wxp .hist-slide { grid-area: 1 / 1; align-self: start; min-width: 0; transition: transform .22s ease, opacity .22s ease; }
+  .wxp .hist-detail { transform: translateX(105%); opacity: 0; pointer-events: none; background: #18263b; border: 1px solid #3a4c65; border-radius: 10px; padding: 8px; }
+  .wxp .hist-slides.is-day .hist-overview { transform: translateX(-105%); opacity: 0; pointer-events: none; }
+  .wxp .hist-slides.is-day .hist-detail { transform: translateX(0); opacity: 1; pointer-events: auto; }
+  .wxp .hist-slide[aria-hidden=true] { max-height: 0; overflow: hidden; padding-block: 0; }
+  .wxp .hist-day-head b { font-size: 13px; }
+  .wxp .hist-back { padding: 3px 8px; }
+  .wxp .hist-day-note { margin-top: 4px; }
+  .wxp .hist-chart-hit { display: grid; position: absolute; inset: 0; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); direction: rtl; }
+  .wxp .hist-chart-hit button { color: transparent; background: none; border: 0; padding: 0; border-radius: 4px; cursor: pointer; }
+  .wxp .hist-chart-hit button:focus-visible { outline: 2px solid #9dd2ff; outline-offset: -2px; background: #ffffff22; }
+  @media (prefers-reduced-motion: reduce) { .wxp .hist-slide { transition: none; } }
   .wxp svg.ch { width: 100%; display: block; overflow: visible; }
   .wxp svg.ch text { font-size: 9px; fill: #6b7280; font-family: inherit; }
   .wxp .mt { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; table-layout: fixed; }
@@ -817,25 +839,28 @@
         const res = await fetch(RD + path + (stamp ? "?t=" + stamp : ""));
         if (!res.ok) throw new Error(`Radar file ${path}: HTTP ${res.status}`);
         const buf = new Uint8Array(await res.arrayBuffer());
-        const dv = new DataView(buf.buffer); let p = 8, w = 0, h = 0; const parts = [];
-        while (p < buf.length) { const ln = dv.getUint32(p), typ = String.fromCharCode(...buf.subarray(p + 4, p + 8)); if (typ === "IHDR") { w = dv.getUint32(p + 8); h = dv.getUint32(p + 12); } if (typ === "IDAT") parts.push(buf.subarray(p + 8, p + 8 + ln)); p += 12 + ln; }
-        const raw = new Uint8Array(await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
-        const out = new Float32Array(w * h), st = 1 + w * 2; let prev = new Uint8Array(w * 2);
-        for (let r = 0; r < h; r++) {
-          const f = raw[r * st], line = raw.slice(r * st + 1, (r + 1) * st);
-          for (let i = 0; i < line.length; i++) {
-            const a = i >= 2 ? line[i - 2] : 0, b = prev[i], c = i >= 2 ? prev[i - 2] : 0;
-            if (f === 1) line[i] += a; else if (f === 2) line[i] += b; else if (f === 3) line[i] += (a + b) >> 1;
-            else if (f === 4) { const q = a + b - c, pa = Math.abs(q - a), pb = Math.abs(q - b), pc = Math.abs(q - c); line[i] += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
-          }
-          for (let i = 0; i < w; i++) out[r * w + i] = ((line[2 * i] << 8) | line[2 * i + 1]) * unit;
-          prev = line;
-        }
-        return out;
+        return decodeRadarPNG(buf, unit);
       })().catch(e => { rdFiles.delete(key); throw e; }));
       if (rdFiles.size > 120) rdFiles.delete(rdFiles.keys().next().value);
     }
     return rdFiles.get(key);
+  }
+  async function decodeRadarPNG(buf, unit) {
+    const dv = new DataView(buf.buffer); let p = 8, w = 0, h = 0; const parts = [];
+    while (p < buf.length) { const ln = dv.getUint32(p), typ = String.fromCharCode(...buf.subarray(p + 4, p + 8)); if (typ === "IHDR") { w = dv.getUint32(p + 8); h = dv.getUint32(p + 12); } if (typ === "IDAT") parts.push(buf.subarray(p + 8, p + 8 + ln)); p += 12 + ln; }
+    const raw = new Uint8Array(await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
+    const out = new Float32Array(w * h), st = 1 + w * 2; let prev = new Uint8Array(w * 2);
+    for (let r = 0; r < h; r++) {
+      const f = raw[r * st], line = raw.slice(r * st + 1, (r + 1) * st);
+      for (let i = 0; i < line.length; i++) {
+        const a = i >= 2 ? line[i - 2] : 0, b = prev[i], c = i >= 2 ? prev[i - 2] : 0;
+        if (f === 1) line[i] += a; else if (f === 2) line[i] += b; else if (f === 3) line[i] += (a + b) >> 1;
+        else if (f === 4) { const q = a + b - c, pa = Math.abs(q - a), pb = Math.abs(q - b), pc = Math.abs(q - c); line[i] += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
+      }
+      for (let i = 0; i < w; i++) out[r * w + i] = ((line[2 * i] << 8) | line[2 * i + 1]) * unit;
+      prev = line;
+    }
+    return out;
   }
   // calv=1 stored the radar multiplied by a fixed distance prior, even without gauges.
   // Undo only that known prior where no gauges were used. Gauge-adjusted pixels cannot
@@ -978,6 +1003,7 @@
     if (tok !== S.tok || S.tab !== "hist") return;
     Object.assign(H, result);
     showField(H.F, H.vals, H.scale);
+    histLocalMode();
     const land = await inlandIdx(H.F);
     if (tok !== S.tok || S.tab !== "hist") return;
     let sum = 0, mx = -1, mxI = -1;
@@ -989,15 +1015,15 @@
     const cmax = Math.max(1, cities[0][3]);
     box.replaceChildren(
       h("div", { class: "empty", style: "padding:2px 0 0;font-size:12px" }, H.info),
-      h("div", { class: "stat" },
+      h("div", { class: "stat hist-national" },
         h("div", {}, h("small", {}, "ממוצע בכל הארץ"), h("b", {}, mm(avg), h("small", {}, " מ״מ"))),
         h("div", { style: "cursor:pointer", onclick: () => mxP && pick({ lat: mxP[0], lng: mxP[1] }, true) }, h("small", {}, "הכי גשום"), h("b", {}, mm(mx), h("small", {}, " מ״מ")), h("small", {}, mxP ? "ליד " + nearCity(mxP[0], mxP[1]) : ""))),
-      rainLegend(H.scale),
       S.pt ? h("div", { id: "wx-pt" }) : h("div", { class: "an", id: "wx-pt" }, "לחצו על נקודה במפה כדי לראות כמה גשם ירד בה, יום אחרי יום."),
-      h("div", { id: "wx-stn" }),
-      h("div", { id: "wx-fell" }),
-      h("h4", {}, "ביישובים"),
-      h("ul", { class: "cities" }, ...cities.map(([n, la, lo, v]) => h("li", {}, h("button", { type: "button", onclick: () => pick({ lat: la, lng: lo }, true) },
+      rainLegend(H.scale),
+      h("div", { class: "hist-national", id: "wx-stn" }),
+      h("div", { class: "hist-national", id: "wx-fell" }),
+      h("h4", { class: "hist-national" }, "ביישובים"),
+      h("ul", { class: "cities hist-national" }, ...cities.map(([n, la, lo, v]) => h("li", {}, h("button", { type: "button", onclick: () => pick({ lat: la, lng: lo }, true) },
         h("span", {}, n), h("span", { class: "bar", style: `width:${Math.max(1, v / cmax * 100)}%;background:${colorOf(v, H.scale) || "#d1d5db"}` }), h("span", { class: "v" }, mm(v)))))),
       H.src === "radar"
         ? h("div", { class: "src" }, "מחובר מתמונות ", h("a", { href: "https://ims.gov.il/he/RadarSatellite", target: "_blank", rel: "noopener" }, "מכ״ם השירות המטאורולוגי"),
@@ -1028,7 +1054,7 @@
     if (S.keep) { sec.replaceChildren(); return; }   // a basin / stream is chosen: the country-wide list is beside the point
     try {
       if (!FELL.p || Date.now() - FELL.at > 10 * 60e3) { FELL.at = Date.now(); FELL.p = window.HFFlood.fell().catch(e => { FELL.p = null; throw e; }); }
-      const r = await FELL.p; if (tok !== S.tok || !$("wx-fell")) return;
+      const r = await FELL.p; if (tok !== S.tok || S.keep || S.pt || !$("wx-fell")) return;
       const today = ilDate(Date.now()), days = r.days.slice().reverse();
       if (!days.some(x => x.d === FELL.day)) FELL.day = (days.find(x => x.streams.length) || days[0])?.d;
       const cur = days.find(x => x.d === FELL.day); if (!cur) return;
@@ -1047,8 +1073,10 @@
   const insideOutline = (g, x, y) => { let c = false; const P = g.outline; for (let k = 0; k < P.length - 1; k++) { const [x1, y1] = P[k], [x2, y2] = P[k + 1]; if ((y1 > y) !== (y2 > y) && x < (x2 - x1) * (y - y1) / (y2 - y1) + x1) c = !c; } return c; };
   const nearCity = (la, lo) => CITIES.reduce((b, c) => { const d = Math.hypot((c[2] - lo) * 0.85, c[1] - la); return d < b[1] ? [c[0], d] : b; }, ["", 9])[0];
 
+  function histLocalMode() { panel.classList.toggle("hist-local", S.tab === "hist" && Boolean(S.pt || S.keep)); }
+  const rainValue = v => v > 0 && v < 0.05 ? "פחות מ־0.1" : mm(v);
   async function histPoint() {
-    areaSync();
+    histLocalMode(); areaSync();
     const H = S.hist, box = $("wx-pt"); if (!box || !H.vals || !S.pt) return;
     const { lat, lng } = S.pt, F = H.F;
     const K = S.keep, P = K && keepPts(K).length ? K.pts : null;
@@ -1066,16 +1094,23 @@
     if (lastWet && daysOnly.length > 1) parts.push(`גשם אחרון: ${lastWet.d === ilDate(Date.now()) ? "היום" : dayLbl(lastWet.d)}`);
     const other = h("div", { class: "sub", style: "opacity:.75" });
     const unit = `מ״מ ${P ? "בממוצע " + areaWord(K) + " · " : ""}${H.src === "radar" ? radarLabel(H.basis) : "לפי המודל"}`;
-    const subs = [P ? `הנקודה הגשומה ביותר: ${mm(A.max)} מ״מ` : "", parts.join(" · ") || (v < 0.5 ? "כמעט לא ירד כאן גשם בתקופה הזו." : "")].filter(Boolean);
-    S.share = { title: K ? K.name : "", big: mm(v), unit, subs, rows };
+    const available = rows.filter(r => r.v != null);
+    const incomplete = rows.some(r => r.v == null || r.part);
+    const reading = !available.length ? "אין מספיק נתונים לתקופה הזו."
+      : v === 0 && H.src === "radar" ? "לא זוהה גשם במכ״ם בנתונים הזמינים."
+      : v > 0 && v < 0.5 && H.src === "radar" ? "אומדן מכ״ם נמוך."
+      : "";
+    const subs = [P && A.max > 0 ? `הנקודה הגשומה ביותר: ${rainValue(A.max)} מ״מ` : "", reading, parts.join(" · "),
+      incomplete ? "בחלק מהתקופה הנתונים חסרים או חלקיים." : ""].filter(Boolean);
+    S.share = { title: K ? K.name : "", big: available.length ? rainValue(v) : "—", unit, subs, rows };
     box.className = "pt";
     box.replaceChildren(
-      h("button", { class: "x", type: "button", onclick: () => { unkeep(true); clearPoint(); render(); } }, "✕"),
+      h("button", { class: "x", type: "button", "aria-label": "ביטול בחירת המקום", onclick: () => { unkeep(true); clearPoint(); render(); } }, "✕"),
       placeTitle(lat, lng, true),
-      h("div", { class: "big" }, mm(v), h("span", { style: "font-size:15px;font-weight:500" }, " " + unit)),
+      h("div", { class: "big" }, available.length ? rainValue(v) : "—", h("span", { style: "font-size:15px;font-weight:500" }, " " + unit)),
       ...subs.map(t => h("div", { class: "sub" }, t)),
       other,
-      rows.length > 1 ? barChart(rows, H.scale) : null);
+      daysOnly.length ? historyDayDrill(rows, H.src, val) : rows.length > 1 ? barChart(rows, H.scale) : null);
     // the other source, for comparison
     try {
       const request = { ...H }, tok = S.tok;
@@ -1084,15 +1119,140 @@
       if (ov != null && tok === S.tok && S.pt?.lat === lat && S.pt?.lng === lng) other.textContent = `${H.src === "radar" ? "לפי המודל" : radarLabel(o.basis)}: ${mm(ov)} מ״מ. ` + (Math.max(v, ov) >= 3 && Math.max(v, ov) / (Math.min(v, ov) + 0.5) > 2 ? "יש פער בין האומדנים; הוא לא אומת במדידה באגן." : "");
     } catch { }
   }
-  function barChart(rows, scale) {
-    const W = 300, Ht = 70, n = rows.length, bw = W / n, mx = Math.max(1, ...rows.map(r => r.v || 0));
+  // Archived observed hours are never substituted with modeled hours.
+  const archiveDayFiles = { "2026-12-02": "radar-hours-2026-12-02.json" };
+  const archiveDays = new Map();
+  async function getHistoryHours(day, source, aggregate) {
+    const first = ilTime(day), last = ilTime(addDays(day, 1)), step = 3600e3;
+    const cutoff = Math.min(last, Date.now());
+    const slots = [];
+    for (let t = first; t < cutoff; t += step) slots.push({ d: t, hour: true, v: null, part: false });
+    if (source === "radar") {
+      // This separately verified replay is radar-only, even when recent hours are gauge-adjusted.
+      const path = archiveDayFiles[day];
+      if (path) {
+        if (!archiveDays.has(day)) {
+          const job = getJSON(path).catch(e => { archiveDays.delete(day); throw e; });
+          archiveDays.set(day, job);
+        }
+        const data = await archiveDays.get(day);
+        if (data.d !== day || data.hours.length !== slots.length || data.framesPerHour !== 12) throw new Error("Invalid radar archive");
+        const F = { kind: "r", w: data.w, h: data.h, corners: data.corners };
+        await Promise.all(slots.map(async (r, i) => {
+          const bytes = data.hours[i]; if (!bytes) return;
+          try {
+            const v = await decodeRadarPNG(Uint8Array.from(atob(bytes), c => c.charCodeAt(0)), data.unit);
+            if (v.length === F.w * F.h) r.v = aggregate(F, v)?.mean ?? null;
+          } catch { /* leave this hour explicitly unavailable */ }
+        }));
+        return { slots, basis: "radar" };
+      }
+      const ix = await rdIndex();
+      if (ix.calv !== 1) throw new Error("Unknown radar calibration format");
+      const F = { kind: "r", w: ix.w, h: ix.h, corners: ix.corners };
+      const names = new Set(ix.hours), partial = new Set(ix.partial || []);
+      const hourNames = slots.map(r => day.replace(/-/g, "") + timeLbl(r.d).slice(0, 2));
+      const repetitions = new Map();
+      hourNames.forEach(n => repetitions.set(n, (repetitions.get(n) || 0) + 1));
+      await Promise.all(slots.map(async (r, i) => {
+        const name = hourNames[i];
+        // During a repeated daylight-saving hour the archive name is ambiguous.
+        if (!names.has(name) || repetitions.get(name) > 1) return;
+        const gauged = ix.gauged?.[name] > 0;
+        try {
+          let v = await rdFile(`h/${name}.png`, ix.units.h, ix.updated);
+          if (!gauged) v = undoLegacyRadarPrior(F, v);
+          r.v = aggregate(F, v)?.mean ?? null;
+          r.mode = gauged ? "gauges" : "radar";
+          r.part = partial.has(name);
+        } catch { /* a file can expire between the index and download */ }
+      }));
+      return { slots, basis: radarBasis(slots) };
+    }
+    if (day < addDays(ilDate(Date.now()), -3)) return { slots };
+    const g = await loadGrid(), rec = await loadRecent(g);
+    if (rec) {
+      const f = gridField(g), times = new Map(rec.t.map((t, k) => [t, k]));
+      for (const r of slots) {
+        const k = times.get(r.d + step);
+        if (k == null || r.d + step > cutoff || rec.v.some(a => a[k] == null)) continue;
+        r.v = aggregate(f, rec.v.map(a => a[k]))?.mean ?? null;
+      }
+    }
+    return { slots };
+  }
+
+  function historyDayDrill(rows, source, aggregate) {
+    const days = rows.filter(r => !r.hour && !r.month);
+    const box = h("div", { class: "hist-drill", dir: "rtl" });
+    const overview = h("div", { class: "hist-slide hist-overview", "aria-hidden": "false" });
+    const detail = h("div", { class: "hist-slide hist-detail", id: "wx-history-day", "aria-hidden": "true", inert: true });
+    const slides = h("div", { class: "hist-slides" }, overview, detail);
+    let chosen = null, rev = 0;
+    const buttons = new Map();
+    const sumText = x => x.v == null ? "אין אומדן יומי" : `${rainValue(x.v)} מ״מ ביום${x.part ? " · חלקי" : ""}`;
+    function setDay(row, returnFocus = false) {
+      const next = row && chosen?.d !== row.d ? row : null;
+      const old = chosen; chosen = next; const token = ++rev;
+      for (const [day, btn] of buttons) btn.setAttribute("aria-pressed", String(next?.d === day));
+      const on = Boolean(next);
+      slides.classList.toggle("is-day", on);
+      overview.inert = on; detail.inert = !on;
+      overview.setAttribute("aria-hidden", String(on)); detail.setAttribute("aria-hidden", String(!on));
+      if (!on) { if (returnFocus && old) buttons.get(old.d)?.focus({ preventScroll: true }); return; }
+      const out = h("div", { role: "status", "aria-live": "polite" }, h("div", { class: "hist-day-note" }, SPIN(), " טוען פירוט לפי שעות…"));
+      detail.replaceChildren(h("div", { class: "hist-day-head" }, h("b", {}, `${dayLbl(next.d)} · ${sumText(next)}`),
+        h("button", { class: "hist-back", type: "button", onclick: () => setDay(null, true) }, "חזרה לימים ←")), out);
+      if (returnFocus) detail.querySelector("button")?.focus({ preventScroll: true });
+      getHistoryHours(next.d, source, aggregate).then(({ slots, basis }) => {
+        if (token !== rev || !box.isConnected) return;
+        const known = slots.filter(r => r.v != null), wet = known.filter(r => r.v > 0);
+        if (!known.length) {
+          out.replaceChildren(h("div", { class: "hist-day-note" }, source === "radar"
+            ? "יש בארכיון סכומים יומיים גם בלי פירוט שעתי. ליום הזה אין כרגע שעות מכ״ם זמינות."
+            : "ליום הזה אין כרגע פירוט שעתי זמין ממקור המודל."));
+          return;
+        }
+        const best = wet.reduce((a, b) => !a || b.v > a.v ? b : a, null);
+        const span = r => `${timeLbl(r.d)}–${timeLbl(r.d + 3600e3)}`;
+        out.replaceChildren(barChart(slots, SCALES.short, { hourDetail: true }),
+          h("div", { class: "hist-day-note" }, best
+            ? h("span", {}, "השעה הגשומה ביותר: ", h("bdi", { dir: "ltr" }, span(best)), ` · ${rainValue(best.v)} מ״מ${best.part ? " (שעה חלקית)" : ""}`)
+            : source === "radar" ? "לא זוהה גשם במכ״ם בשעות הזמינות." : "לא הוערך גשם בשעות הזמינות."),
+          wet.length ? h("div", { class: "hist-day-strip", "aria-label": "כמויות גשם לפי שעת התחלה" }, ...wet.map(r =>
+            h("span", { class: "hist-day-chip", style: "cursor:default", title: span(r) },
+              h("bdi", { dir: "ltr" }, timeLbl(r.d)), r.part ? "*" : "", h("b", {}, `${rainValue(r.v)} מ״מ`)))) : null,
+          h("div", { class: "hist-day-note" }, `${source === "radar" ? radarLabel(basis) : "לפי המודל"} · שעון ישראל.`),
+          slots.some(r => r.v == null || r.part) ? h("div", { class: "hist-day-note" }, "קו אפור: אין נתונים. כוכבית או עמודה בהירה: שעה חלקית.") : null);
+      }).catch(() => { if (token === rev && box.isConnected) out.textContent = "לא הצלחתי לטעון את הפירוט לפי שעות."; });
+    }
+    const strip = h("div", { class: "hist-day-strip", "aria-label": "בחירת יום לפירוט שעתי" });
+    days.forEach(row => {
+      const btn = h("button", { class: "hist-day-chip", type: "button", "aria-controls": "wx-history-day",
+        "aria-pressed": "false", "aria-label": `${dayLbl(row.d)}, ${sumText(row)}, פירוט שעות`, onclick: () => setDay(row) },
+        dayLbl(row.d), h("b", {}, row.v == null ? "—" : `${rainValue(row.v)} מ״מ`));
+      buttons.set(row.d, btn); strip.append(btn);
+    });
+    if (rows.length > 1) {
+      const chart = barChart(rows, SCALES.mid);
+      const hit = h("div", { class: "hist-chart-hit" }, ...rows.map(row => row.hour || row.month
+        ? h("span")
+        : h("button", { type: "button", tabindex: "-1", title: dayLbl(row.d), "aria-label": `פתיחת ${dayLbl(row.d)}`, onclick: () => setDay(row, true) })));
+      overview.append(h("div", { style: "position:relative" }, chart, hit));
+    }
+    box.append(h("div", { class: "hist-drill-top" }, h("b", {}, "גשם לפי ימים"), h("small", {}, "לחיצה על יום פותחת וסוגרת פירוט")), strip, slides);
+    return box;
+  }
+
+  function barChart(rows, scale, opts = {}) {
+    const W = 300, Ht = 70, n = rows.length, bw = W / n, mx = Math.max(opts.hourDetail ? 0.1 : 1, ...rows.map(r => r.v || 0));
     const s = svgEl("svg", { class: "ch", viewBox: `0 0 ${W} ${Ht + 14}`, style: "margin-top:10px" });
     rows.forEach((r, k) => {
       const v = r.v || 0, hh = v / mx * Ht;
       if (r.v == null) s.append(svgEl("rect", { x: W - (k + 1) * bw + bw * 0.15, y: Ht - 2, width: bw * 0.7, height: 2, fill: "rgba(255,255,255,.25)" }));
-      else s.append(svgEl("rect", { x: W - (k + 1) * bw + bw * 0.15, y: Ht - hh, width: Math.max(1, bw * 0.7), height: Math.max(v > 0.05 ? 1 : 0, hh), rx: 1.5, fill: colorOf(v, SCALES[r.month ? "long" : r.hour ? "short" : "mid"]) || "#4aa6e8", opacity: r.part ? 0.6 : 1 }));
-      const lblEvery = n <= 8 ? 1 : n <= 31 ? (r.hour ? 6 : 7) : n <= 92 ? 14 : 1;
-      if (k % lblEvery === 0 || k === n - 1) {
+      else s.append(svgEl("rect", { x: W - (k + 1) * bw + bw * 0.15, y: Ht - hh, width: Math.max(1, bw * 0.7), height: Math.max(v > 0 ? 1 : 0, hh), rx: 1.5, fill: colorOf(v, SCALES[r.month ? "long" : r.hour ? "short" : "mid"]) || "#4aa6e8", opacity: r.part ? 0.6 : 1 }));
+      const lblEvery = opts.hourDetail ? 6 : n <= 8 ? 1 : n <= 31 ? (r.hour ? 6 : 7) : n <= 92 ? 14 : 1;
+      if (k % lblEvery === 0 || (k === n - 1 && n <= 10)) {
         const t = svgEl("text", { x: W - (k + 0.5) * bw, y: Ht + 11, "text-anchor": "middle" });
         if (r.hour) t.textContent = timeLbl(r.d);
         else { const [y, m, d] = r.d.split("-").map(Number); t.textContent = r.month ? `${m}/${String(y).slice(2)}` : n <= 8 ? dayLbl(r.d) : `${d}.${m}`; }
@@ -1438,6 +1598,7 @@
     stops: () => { const i = HF.safeInset(); return { peek: floats() ? 84 : 178 + i.bottom, half: innerHeight * .46, full: innerHeight - 70 - i.top - i.bottom }; } });
 
   function render() {
+    histLocalMode();
     const scrollY = panel.querySelector(".tp-b")?.scrollTop || 0;
     const head = h("div", { class: "tp-h" },
       h("div", { style: "flex:1;font-size:19px;font-weight:700" }, S.tab === "fc" ? "תחזית" : "מכ״ם"),
@@ -1508,7 +1669,7 @@
     fellOff(); stSync();
   }
   function fellOff() { if (FELL.shown) { FELL.shown = false; window.HFFlood?.hideList?.(); } }
-  function clearPoint() { S.pt = null; S.marker?.remove(); S.marker = null; }
+  function clearPoint() { S.pt = null; S.marker?.remove(); S.marker = null; histLocalMode(); }
   function pick(ll, fly, noPin) {
     S.pt = { lat: ll.lat, lng: ll.lng };
     S.marker?.remove(); S.marker = null;
