@@ -55,6 +55,8 @@
   @media (max-width: 450px) { .wxp .hist-dates { grid-template-columns: minmax(0,1fr); } }
   .wxp .tabs { margin: 0 16px 10px; }
   .wxp .ctl { display: flex; align-items: center; gap: 8px; margin: 2px 0 8px; }
+  .wxp .flow-note { margin-top: 10px; padding: 9px 11px; border-radius: 12px; background: rgba(255,255,255,.08); font-size: 12.5px; line-height: 1.55; opacity: .92; }
+  .wxp .flow-note > div + div { margin-top: 4px; }
   .wxp .ctl input[type=range] { flex: 1; min-width: 0; accent-color: var(--water); }
   .wxp input[type=range], .wx-fl input[type=range], .wx-fl .ends { direction: ltr; }   /* time runs left to right everywhere: the earliest on the left, the latest on the right (the user's final choice, v94) */
   .wxp .tm { font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 600; min-width: 8.5em; text-align: center; }
@@ -1161,6 +1163,14 @@
       placeTitle(lat, lng, true),
       h("div", { class: "big" }, available.length ? rainValue(v) : "—", h("span", { style: "font-size:15px;font-weight:500" }, " " + unit)),
       ...subs.map(t => h("div", { class: "sub" }, t)),
+      // rain that fell is not flow: a friend read 50 mm on Arugot and asked why it did not run (12.2026)
+      K && K.kind === "basin" && available.length && v > 0 ? h("div", { class: "flow-note" },
+        ((wet) => wet != null && wet > v * 1.5 ? h("div", {}, `בחלק הגשום ביותר של האגן (עשירית השטח): כ־${mm(wet)} מ״מ. בשאר האגן ירד פחות.`) : null)(
+          // the wettest tenth of the basin, not its single wettest pixel (one pixel can be a radar artefact)
+          (() => { const xs = P.map(([la, lo]) => fSample(F, H.vals, la, lo, false)).filter(x => x != null).sort((a, b) => a - b); return xs.length > 9 ? xs[Math.floor(xs.length * 0.9)] : null; })()),
+        h("div", {}, h("strong", {}, "כמה גשם ירד ≠ האם הנחל זרם. "),
+          "זרימה תלויה בעוצמת הגשם (כמה מ״מ בשעה), באיזה חלק של האגן הוא ירד ובכמה הקרקע כבר רטובה. גשם מפוזר על ההר נספג לרוב לפני שהוא מגיע לחלק המדברי. להערכת זרימה: שכבת ",
+          h("strong", {}, "שיטפונות"), ".")) : null,
       radarJumpBack ? h("button", {class:"hist-back", type:"button", onclick:() => {
         Object.assign(S.hist, radarJumpBack); radarJumpBack = null; radarJumpDay = null; render();
       }}, "חזרה לטווח הקודם ←") : lastRadarCard(val, jumpToLastRadar),
