@@ -20,13 +20,17 @@
   const RADAR_SCALE = [[0.1, "#0165ef"], [0.2, "#00c3c9"], [0.7, "#00a09b"], [1.2, "#008c4d"], [2, "#00b02c"], [4, "#01d31c"], [6, "#12f218"], [9, "#7cff21"],
     [13, "#fefd19"], [18, "#ffcf00"], [24, "#ffa800"], [30, "#ff7d01"], [40, "#fb3f00"], [50, "#e10a12"], [100, "#d00078"], [200, "#ff00fe"]];
   const MODELS = [
-    ["ecmwf_ifs", "ECMWF", "EC", "אירופי", "#0b6bcb"], ["icon_seamless", "ICON", "ICON", "גרמני", "#dc2626"], ["gfs_seamless", "GFS", "GFS", "אמריקאי", "#15803d"]];
-  // the point comparison adds ECMWF's AI model; the rain maps keep the three above (their grid is prepared by the runner)
-  const PT_MODELS = [...MODELS, ["ecmwf_aifs025_single", "ECMWF AIFS", "AIFS", "אירופי, בינה מלאכותית", "#7c3aed"]];
+    ["ecmwf_ifs", "ECMWF", "EC", "אירופי", "#0b6bcb"], ["icon_seamless", "ICON", "ICON", "גרמני", "#dc2626"], ["gfs_seamless", "GFS", "GFS", "אמריקאי", "#15803d"],
+    ["ecmwf_aifs025_single", "ECMWF AIFS", "AIFS", "אירופי, בינה מלאכותית", "#7c3aed"]];
+  const PT_MODELS = MODELS;   // the point comparison and the maps use the same four models
   // ensembles: many runs of one model, each started a little differently. Four systems, 186 runs together
   const ENS_SETS = [["ecmwf_ifs025", "ECMWF"], ["ncep_gefs_seamless", "GEFS"], ["icon_seamless_eps", "ICON"], ["google_weathernext2_ensemble", "Google"]];
   // rain colours = the IMS radar colour bar, so the maps read like the ones on ims.gov.il
-  const RAIN_COLORS = RADAR_SCALE.map(x => x[1]);
+  // colour-blind safe alternative for the maps the site draws itself (viridis, light = little rain, dark = a lot): its lightness
+  // rises steadily, so it reads in every kind of colour blindness and even in grey. The live radar pictures keep the IMS colours.
+  const CVD_COLORS = ["#fde725", "#d2e21b", "#a5db36", "#7ad151", "#54c568", "#35b779", "#22a884", "#1f988b", "#23888e", "#2a788e", "#31688e", "#39568c", "#414487", "#472d7b", "#481a6c", "#440154"];
+  const cvdOn = () => { try { return localStorage.getItem("hf_cvd") === "1"; } catch { return false; } };
+  let RAIN_COLORS = cvdOn() ? CVD_COLORS : RADAR_SCALE.map(x => x[1]);
   const SCALES = {
     short: RADAR_SCALE.map(x => x[0]),                                                  // an hour to 3 days: the IMS values themselves
     mid: [0.5, 1, 2, 4, 6, 9, 13, 18, 24, 30, 40, 50, 70, 100, 150, 250],               // a week to a month
@@ -606,7 +610,7 @@
             R.date = addDays(ilDate(Date.now()), -n); if (R.span < 12) R.span = 12; render(); go(); } }, t))));
     }
     body.append(legend(RADAR_SCALE.map(x => x[1]), RADAR_SCALE.map(x => x[0]), "עוצמת גשם (מ״מ לשעה)"),
-      h("button", {class:"lnk", type:"button", onclick:() => { S.fc.model = COSMO; open("fc"); }}, "לתחזית גשם COSMO-IL ↗"));
+      cosmoLive ? h("button", {class:"lnk", type:"button", onclick:() => { S.fc.model = COSMO; open("fc"); }}, "לתחזית גשם COSMO-IL ↗") : null);
     body.append(h("div", { class: "src" }, "מכ״ם הגשם של ",
       h("a", { href: "https://ims.gov.il/he/RadarSatellite", target: "_blank", rel: "noopener" }, "השירות המטאורולוגי ↗"),
       ". המשולב מקבץ מכ״מים ומדי גשם (עדכון כל 10 דקות); הרגיל מתעדכן כל 5 דקות. אלה תמונות של גשם שנצפה, לא תחזית. העיבוד והתצוגה אינם באחריות השמ״ט."),
@@ -640,7 +644,12 @@
   const latOf = y => (2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180 / Math.PI;
   const colorOf = (v, scale) => { if (v == null || v < scale[0]) return null; let k = 0; while (k < scale.length - 1 && v >= scale[k + 1]) k++; return RAIN_COLORS[k]; };
   const hex = c => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
-  const RGB = RAIN_COLORS.map(hex);
+  let RGB = RAIN_COLORS.map(hex);
+  function setCvd(on) {
+    try { localStorage.setItem("hf_cvd", on ? "1" : "0"); } catch { }
+    RAIN_COLORS = on ? CVD_COLORS : RADAR_SCALE.map(x => x[1]); RGB = RAIN_COLORS.map(hex);
+    if (S.open && S.tab !== "radar") render();   // the rain that fell / forecast map is drawn again in the new colours
+  }
   const textOn = c => { const [r, g, b] = hex(c); return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? "#111827" : "#fff"; };
   // draw the field into a canvas in Web Mercator (rows), clipped to the outline
   function paint(g, vals, scale, W, opt = {}) {
@@ -866,29 +875,6 @@
     }
     return out;
   }
-  // calv=1 stored the radar multiplied by a fixed distance prior, even without gauges.
-  // Undo only that known prior where no gauges were used. Gauge-adjusted pixels cannot
-  // be recovered by division: those rows also contain a spatial ratio and residual.
-  const legacyPriorCache = new Map();
-  function undoLegacyRadarPrior(F, vals) {
-    const key = JSON.stringify([F.w, F.h, F.corners]);
-    if (!legacyPriorCache.has(key)) {
-      const [[w, n], [e], , [, s]] = F.corners;
-      const yN = mercY(n), yS = mercY(s), factors = new Float32Array(vals.length);
-      for (let y = 0; y < F.h; y++) {
-        const lat = latOf(yN - (y + .5) / F.h * (yN - yS));
-        const lngScale = 111.2 * Math.cos((lat + 32.007) * Math.PI / 360);
-        for (let x = 0; x < F.w; x++) {
-          const lon = w + (x + .5) / F.w * (e - w);
-          const km = Math.hypot((lat - 32.007) * 111.2, (lon - 34.815) * lngScale);
-          factors[y * F.w + x] = Math.min(7, 3 * (1 + Math.max(0, km - 70) / 80));
-        }
-      }
-      legacyPriorCache.set(key, factors);
-    }
-    const factors = legacyPriorCache.get(key);
-    return vals.map((v, i) => v / factors[i]);
-  }
   function radarBasis(rows) {
     const modes = new Set(rows.filter(r => r.v).map(r => r.mode));
     if (modes.has("mixed") || (modes.has("gauges") && modes.has("radar"))) return "mixed";
@@ -897,7 +883,7 @@
     return "unknown";
   }
   const radarLabel = mode => ({
-    radar: "אומדן מכ״ם ללא תיקון מדי גשם",
+    radar: "אומדן מכ״ם, מתוקן לפי המרחק מהמכ״ם (בלי מדי גשם)",
     gauges: "אומדן מכ״ם משולב מדי גשם",
     mixed: "אומדן מכ״ם · מדי גשם בחלק מהתקופה",
     unknown: "נתוני מכ״ם"
@@ -909,7 +895,7 @@
     if (ix.calv !== 1) throw new Error("Unknown radar calibration format");
     const read = async (path, unit, mode, tag) => {
       const v = await rdFile(path, unit, tag);
-      return ix.calv === 1 && mode === "radar" ? undoLegacyRadarPrior(F, v) : v;
+      return v;   // the archive is already calibrated (distance factor, then gauges): tested 12.2026 against 49 stations, see tools/radar.py
     };
     const modeForHour = name => ix.gauged?.[name] > 0 ? "gauges" : "radar";
     const modeForDay = day => ix.dayg?.[day] >= 24 ? "gauges" : ix.dayg?.[day] > 0 ? "mixed" : "radar";
@@ -936,7 +922,7 @@
     for (const [m, c] of Object.entries(ix.months || {})) {
       if (c !== dim(m) || `${m}-01` < from || `${m}-${dim(m)}` > to) continue;
       const modes = new Set(list.filter(d => d.startsWith(m)).map(modeForDay));
-      if (modes.size === 1 && !modes.has("mixed")) months.set(m, [...modes][0]);
+      months.set(m, modes.size === 1 ? [...modes][0] : "mixed");
     }
     const long = list.length > 62;
     const rows = []; let missing = 0;
@@ -944,11 +930,8 @@
       ({ d: m, month: true, mode, v: await read(`m/${m}.png`, ix.units.m, mode, stamp) })));
     rows.push(...monthRows);
     async function readDay(d) {
-      // A partially gauged legacy day already combines the two bases. When all
-      // hourly files still exist, undo the prior on only the ungauged hours.
       const hs = hoursBy.get(d), mode = modeForDay(d);
-      if (days.has(d) && mode === "mixed" && hs?.length !== 24) return { d, v: null };
-      if (days.has(d) && mode !== "mixed") {
+      if (days.has(d)) {
         return { d, mode, v: await read(`d/${d}.png`, ix.units.d, mode, stamp) };
       }
       if (hs?.length) {
@@ -1014,8 +997,16 @@
     histLocalMode();
     const land = await inlandIdx(H.F);
     if (tok !== S.tok || S.tab !== "hist") return;
+    // "the wettest place" only where a rain gauge is within 20 km: farther out (the sea, Gaza, beyond the border) a radar
+    // hot spot cannot be checked, and in 12.2026 such spots read 4-9 times the nearest gauges
+    let near = null;
+    if (H.F.kind === "r") try {
+      const st = (await stLoad()).s.map(x => [x.ll[1], x.ll[0]]);
+      if (st.length) near = i => { const [la, lo] = pxLatLon(H.F, i); return st.some(([a, b]) => ((a - la) * 111) ** 2 + ((b - lo) * 94) ** 2 < 400); };
+    } catch { }
+    if (tok !== S.tok || S.tab !== "hist") return;
     let sum = 0, mx = -1, mxI = -1;
-    for (const i of land) { const v = H.vals[i]; sum += v; if (v > mx) { mx = v; mxI = i; } }
+    for (const i of land) { const v = H.vals[i]; sum += v; if (v > mx && (!near || near(i))) { mx = v; mxI = i; } }
     const avg = sum / (land.length || 1);
     const mxP = mxI < 0 ? null : H.F.kind === "g" ? H.F.g.pts[mxI] : pxLatLon(H.F, mxI);
     if (H.F.kind === "r" && mxP) mx = fSample(H.F, H.vals, mxP[0], mxP[1]) ?? mx;   // a 2 km average, not one pixel
@@ -1035,7 +1026,7 @@
         h("span", {}, n), h("span", { class: "bar", style: `width:${Math.max(1, v / cmax * 100)}%;background:${colorOf(v, H.scale) || "#d1d5db"}` }), h("span", { class: "v" }, mm(v)))))),
       H.src === "radar"
         ? h("div", { class: "src" }, "מחובר מתמונות ", h("a", { href: "https://ims.gov.il/he/RadarSatellite", target: "_blank", rel: "noopener" }, "מכ״ם השירות המטאורולוגי"),
-            ` · ${radarLabel(H.basis)}. בלי מדי גשם לא מופעל מכפיל מרחק קבוע. זהו אומדן, לא מדידה בשטח ולא אישור לנחל בטוח. העיבוד והפרסום אינם באחריות השירות המטאורולוגי והוא אינו צד לפרסום.`)
+            `, ${H.basis === "radar" ? "מתוקן לפי המרחק מהמכ״ם" : "מתוקן לפי המרחק מהמכ״ם ולפי מדי הגשם בתחנות"}. אומדן, לא מדידה בשטח. העיבוד אינו באחריות השירות המטאורולוגי.`)
         : h("div", { class: "src" }, "הערכה מניתוח מודלים של מזג האוויר (", h("a", { href: "https://open-meteo.com", target: "_blank", rel: "noopener" }, "Open-Meteo"),
             ", כל 10 ק״מ), לא מדידה. בגשם מקומי הטעות יכולה להיות גדולה."));
     if (S.pt) histPoint();
@@ -1129,8 +1120,7 @@
         box.replaceChildren(
           h("div", {}, "גשם אחרון שזוהה במכ״ם", " · ", h("strong", {}, date(result.day)),
             ` · ${mm(result.v)} מ״מ${result.part ? " (יום חלקי)" : ""}`),
-          h("button", {class:"hist-back", type:"button", onclick:() => jump(result.day)}, "ליום הזה ←"),
-          note ? h("div", {class:"hist-day-note"}, note) : null);
+          h("button", {class:"hist-back", type:"button", onclick:() => jump(result.day)}, "ליום הזה ←"));
       } else {
         box.replaceChildren(h("small", {}, result.known
           ? `לא זוהה כאן גשם של 0.1 מ״מ ומעלה בנתונים הזמינים (${date(result.since)} עד ${date(result.through)}). ${note}`
@@ -1157,14 +1147,13 @@
     if (v == null) { box.className = "warn"; box.replaceChildren(P ? "המקום מחוץ לאזור שיש לו נתוני גשם." : "הנקודה מחוץ לאזור שיש לו נתוני גשם."); return; }
     const rows = (H.rows || []).map(x => ({ d: x.d, hour: x.hour, month: x.month, part: x.part, v: x.v ? val(F, x.v)?.mean ?? null : null }));
     const daysOnly = rows.filter(x => !x.hour && !x.month);
-    const unit = `מ״מ ${P ? "בממוצע " + areaWord(K) + " · " : ""}${H.src === "radar" ? radarLabel(H.basis) : "לפי המודל"}`;
+    const unit = `מ״מ ${P ? "בממוצע " + areaWord(K) + " · " : ""}${H.src === "radar" ? "לפי המכ״ם" : "לפי המודל"}`;   // how it was calibrated: in the source line below
     const available = rows.filter(r => r.v != null);
-    const incomplete = rows.some(r => r.v == null || r.part);
+    const incomplete = rows.some(r => r.v == null);   // a partial row is just the hour / day still going on: not missing
     const reading = !available.length ? "אין מספיק נתונים לתקופה הזו."
       : v === 0 && H.src === "radar" ? "לא זוהה גשם במכ״ם בנתונים הזמינים."
-      : v > 0 && v < 0.5 && H.src === "radar" ? "אומדן מכ״ם נמוך."
       : "";
-    const subs = [reading, incomplete ? "בחלק מהתקופה הנתונים חסרים או חלקיים." : ""].filter(Boolean);
+    const subs = [reading, incomplete ? "חסרים נתונים לחלק מהתקופה." : ""].filter(Boolean);
     S.share = { title: K ? K.name : "", big: available.length ? rainValue(v) : "—", unit, subs, rows };
     box.className = "pt";
     box.replaceChildren(
@@ -1253,7 +1242,6 @@
         const gauged = ix.gauged?.[name] > 0;
         try {
           let v = await rdFile(`h/${name}.png`, ix.units.h, ix.updated);
-          if (!gauged) v = undoLegacyRadarPrior(F, v);
           r.v = aggregate(F, v)?.mean ?? null;
           r.mode = gauged ? "gauges" : "radar";
           r.part = partial.has(name);
@@ -1374,7 +1362,8 @@
           const by = {};
           for (const [m] of MODELS) by[m] = j.map(l => l.hourly["precipitation_" + m]);
           return { t, by, at: Date.now() };
-        }), s => ({ t: s.t.map(x => x * 1000), by: Object.fromEntries(MODELS.map(([m]) => [m, s.by[m] || s.by[m + "025"] || s.by[m.replace("025", "")]])), at: s.at })).catch(e => { fcP = null; throw e; });
+          // (a model the saved file below does not have yet comes out empty until the runner adds it)
+        }), s => ({ t: s.t.map(x => x * 1000), by: Object.fromEntries(MODELS.map(([m]) => [m, s.by[m] || s.by[m + "025"] || s.by[m.replace("025", "")] || Object.values(s.by)[0].map(a => a.map(() => null))])), at: s.at })).catch(e => { fcP = null; throw e; });
     }
     return fcP;
   }
@@ -1424,6 +1413,7 @@
     return cosmoP;
   }
   const COSMO_STEP = 3 * 3600e3;
+  let cosmoLive = null, cosmoChecked = 0;
   function validCosmo(F, now = Date.now()) {
     return Boolean(F && F.run <= now && now - F.run <= 18 * 3600e3 && F.run + F.slots * COSMO_STEP > now);
   }
@@ -1464,8 +1454,11 @@
   }
   async function renderFc(body) {
     const C = S.fc;
+    // COSMO-IL (cosmo.json) comes from a file that is not refreshed automatically yet: its chip shows only while the run is fresh
+    if (cosmoLive == null || Date.now() - cosmoChecked > 5 * 60e3) { cosmoChecked = Date.now(); loadCosmo().then(F => validCosmo(F), () => false).then(ok => { if (ok !== cosmoLive) { cosmoLive = ok; if (S.open && S.tab === "fc") render(); } }); }
+    if (C.model === COSMO && cosmoLive === false) C.model = "mean";
     body.append(h("div", { class: "chips" },
-      ...[...MODELS.map(([m, n, , , c]) => [m, n, c]), [COSMO, "COSMO-IL", "#047e87"], ["mean", "ממוצע", "#111827"]].map(([m, n, c]) => h("button", { class: "chip", type: "button", "aria-pressed": String(C.model === m), onclick: () => { fcPlay(false); C.model = m; render(); } },
+      ...[...MODELS.map(([m, n, , , c]) => [m, n, c]), ...(cosmoLive ? [[COSMO, "COSMO-IL", "#047e87"]] : []), ["mean", "ממוצע", "#111827"]].map(([m, n, c]) => h("button", { class: "chip", type: "button", "aria-pressed": String(C.model === m), onclick: () => { fcPlay(false); C.model = m; render(); } },
         h("i", { style: `background:${c}` }), n))));
     const seg = h("div", { class: "seg", style: "margin:2px 0 8px" },
       ...[["3h", "כל 3 שעות"], ["day", "לפי יום"]].map(([v, t]) => h("button", { type: "button", "aria-pressed": String(C.mode === v), onclick: () => { C.mode = v; fcPlay(false); render(); } }, t)));
@@ -1840,10 +1833,10 @@
     clearInterval(stTimer); stTimer = null;
     if (!hist && !sw) return stGone();
     try {
-      if (hist) { const { j, out } = await stRain(S.hist); if (!(S.open && S.tab === "hist")) return; stDraw(j, s => out.get(s.id) >= 0.1 ? [mm(out.get(s.id)), "#0b3d91", -out.get(s.id)] : null); }
+      if (hist) { const { j, out } = await stRain(S.hist); if (!(S.open && S.tab === "hist")) return; stDraw(j, s => out.get(s.id) >= 0.1 ? [mm(out.get(s.id)) + " מ״מ", "#0b3d91", -out.get(s.id)] : null); }
       else {
         const j = await stLoad(), old = Date.now() / 1000 - j.at > 2 * 3600;
-        stDraw(j, s => s.t == null || old ? null : (r => [`${Math.round(s.t)}°${r >= 0.1 ? " · " + mm(r) : ""}`, r >= 0.1 ? "#0b5cad" : "#1f2937", -r])(s.r?.["1"]?.[0] || 0));
+        stDraw(j, s => s.t == null || old ? null : (r => [`${Math.round(s.t)}°${r >= 0.1 ? " · " + mm(r) + " מ״מ" : ""}`, r >= 0.1 ? "#0b5cad" : "#1f2937", -r])(s.r?.["1"]?.[0] || 0));
         stTimer = setInterval(stSync, 10 * 60e3);
       }
     } catch (e) { console.warn(e); stGone(); }
@@ -1852,7 +1845,7 @@
   if (document.getElementById("stations")?.checked) map.once("idle", stSync);
   window.HFWeather = {
     stations: stSync,
-    rainNow, open, close, minimize, restore, showAt, unkeep,
+    rainNow, open, close, minimize, restore, showAt, unkeep, setCvd, cvdOn,
     isOpen: () => S.open,
     get min() { return !!S.min; },
     get tab() { return S.tab; },

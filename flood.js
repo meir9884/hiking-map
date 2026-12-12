@@ -6,7 +6,7 @@
 // A rough estimate from rain forecasts, not an official flood forecast.
 (() => {
   const { map, getJSON, $, mobile, hebDate, snapMap, datePill, loadData, closeCard, toggleLayers } = window.HF;
-  const MODELS = [["ecmwf_ifs025", "ECMWF"], ["icon_seamless", "ICON"], ["gfs_seamless", "GFS"]];
+  const MODELS = [["ecmwf_ifs025", "ECMWF"], ["icon_seamless", "ICON"], ["gfs_seamless", "GFS"], ["ecmwf_aifs025_single", "ECMWF AIFS"]];   // a level still needs two models
   const DAYS_N = 3, FRESH_HOURS = 6, EXPIRES_HOURS = 18, HOUR_MS = 3600e3;
   const WARNINGS = "https://ims.gov.il/he/warning";
   const ISRAEL = "Asia/Jerusalem";
@@ -67,6 +67,9 @@
     const fc = fcIn || await forecast(g), view = forecastSlots(fc, now);
     const { wanted, slots } = view;
     const M = MODELS.length;
+    // a model the saved file does not have yet (the runner adds it on its next run) is left out, not counted as missing
+    const present = MODELS.map((_, m) => Array.isArray(fc.rain?.[m]) && fc.rain[m].some(d => Array.isArray(d) && d.some(Number.isFinite)));
+    const expected = present.filter(Boolean).length;
     const coverage = wanted.map(() => ({ any: false, coverage: 0 }));
     // Return excess rain, rain × area, covered area, and whether any weighted cell was unavailable.
     const weights = (w, m, d) => {
@@ -104,6 +107,7 @@
       const days = slots.map(({ date, i: sourceIdx }, d) => {
         const available = [];
         for (let m = 0; m < M; m++) {
+          if (!present[m]) continue;
           const a = weights(r.w, m, sourceIdx);
           for (const ch of r.ch) merge(a, unitQ(ch)[m][d]);
           if (!a.missing && a.area > 0) available.push({ m, q: a.q, mm: a.s / a.area, lvl: lvlOf(a.q, a.q / a.area) });
@@ -112,7 +116,7 @@
         const hits = available.filter(x => x.lvl > 0);
         const slot = coverage[wanted.indexOf(date)];
         slot.any ||= available.length > 0;
-        if (available.length === M) slot.coverage++;
+        if (available.length === expected) slot.coverage++;
         return { date, lvl: ls[1] || 0, any: ls[0] || 0, agree: hits.length, available: available.length,
           // Label runoff/amount using models that actually showed potential; strongest category still requires two such models.
           q: hits.length ? median(hits.map(x => x.q)) : 0, mm: hits.length ? median(hits.map(x => x.mm)) : null,
@@ -178,8 +182,8 @@
     }
     return out.sort((a, b) => b.lvl - a.lvl || b.q - a.q);
   }
-  const conf = x => x.available === MODELS.length && x.agree === MODELS.length
-    ? "כל 3 המודלים" : `${x.agree} מתוך ${x.available} מודלים זמינים`;
+  const conf = x => x.available > 1 && x.agree === x.available
+    ? `כל ${x.available} המודלים` : `${x.agree} מתוך ${x.available} מודלים זמינים`;
   const outlineTitle = (confirmed, weak, result) => !result.coveredDays.length ? "אין תחזית זמינה לחישוב"
     : confirmed ? `${confirmed} נחלים עם פוטנציאל זרימה`
     : weak ? "יש סימן לזרימה במודל יחיד"
@@ -323,7 +327,7 @@
       }
       if (list.length > rows.length) { y += 56; setF(24, 500); ctx.fillStyle = "#55555c"; ctx.fillText(`ועוד ${list.length - rows.length} נחלים ברשימה המלאה במפה.`, R, y); }
       if (res.incomplete || res.saved) { y += 40; setF(24, 400); ctx.fillStyle = "#55555c"; ctx.fillText(res.incomplete ? "הנתונים חלקיים. אין להסיק שהמסלול בטוח." : "נתוני תחזית שמורים.", R, y); }
-      y += 56; setF(22, 400); ctx.fillStyle = "#8a8a90"; ctx.fillText("הערכה לפי תחזית גשם (3 מודלים) והשטח שמתנקז לכל קטע. לא תחזית רשמית: בדקו התרעות לפני יציאה.", R, y);
+      y += 56; setF(22, 400); ctx.fillStyle = "#8a8a90"; ctx.fillText(`הערכה לפי תחזית גשם (${MODELS.length} מודלים) והשטח שמתנקז לכל קטע. לא תחזית רשמית: בדקו התרעות לפני יציאה.`, R, y);
       y += 34; ctx.strokeStyle = "#e6e3da"; ctx.beginPath(); ctx.moveTo(PAD, y); ctx.lineTo(R, y); ctx.stroke();
       y += 44; setF(28, 700); ctx.fillStyle = "#1d1d1f"; ctx.fillText("מפת שטח ואגני ניקוז", R, y);
       setF(26, 400); ctx.fillStyle = "#6b6b70"; ctx.textAlign = "left"; ctx.direction = "ltr"; ctx.fillText("meir9884.github.io/hiking-map", PAD, y);

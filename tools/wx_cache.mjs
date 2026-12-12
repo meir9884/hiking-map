@@ -11,8 +11,8 @@ import fs from "node:fs";
 const OUT = process.argv[2] || "wx";
 const G = JSON.parse(fs.readFileSync(new URL("../data/wxgrid.json", import.meta.url), "utf8"));
 const P = G.idx.map(k => [+(G.lat0 + Math.floor(k / G.nx) * G.step).toFixed(2), +(G.lon0 + (k % G.nx) * G.step).toFixed(2)]);
-const MODELS = ["ecmwf_ifs025", "icon_seamless", "gfs_seamless"], OM = "https://api.open-meteo.com/v1/forecast", TZ = "&timezone=Asia%2FJerusalem";
-const FC_MODELS = ["ecmwf_ifs", "icon_seamless", "gfs_seamless"];   // the ids weather.js asks for
+const MODELS = ["ecmwf_ifs025", "icon_seamless", "gfs_seamless", "ecmwf_aifs025_single"], OM = "https://api.open-meteo.com/v1/forecast", TZ = "&timezone=Asia%2FJerusalem";
+const FC_MODELS = ["ecmwf_ifs", "icon_seamless", "gfs_seamless", "ecmwf_aifs025_single"];   // the ids weather.js asks for
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const r1 = v => v == null ? null : Math.round(v * 10) / 10;
 async function grid(query, chunk = 100) {   // the whole grid, in parts; the service limits calls per minute
