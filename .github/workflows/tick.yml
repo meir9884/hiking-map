@@ -19,8 +19,12 @@ jobs:
     timeout-minutes: 345
     steps:
       - uses: actions/checkout@v4
+      - name: GRIB reader for COSMO
+        run: pip install -q eccodes numpy || true
       - name: Work until the time is up
         env:
+          IMS_USER: ${{ secrets.IMS_USER }}
+          IMS_PASS: ${{ secrets.IMS_PASS }}
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
           TG_CHAT: ${{ secrets.TG_CHAT }}
           GH_TOKEN: ${{ github.token }}

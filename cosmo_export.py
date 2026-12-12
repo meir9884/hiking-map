@@ -24,7 +24,7 @@ def export(source):
         while (g := e.codes_grib_new_from_file(f)) is not None:
             try:
                 if e.codes_get(g, "shortName") != "tp" or e.codes_get(g, "stepType") != "accum":
-                    raise ValueError("Expected accumulated COSMO total precipitation")
+                    continue                     # a file with more fields than rain: take only the accumulated total
                 if e.codes_get(g, "gridType") != "regular_ll" or e.codes_get(g, "units") != "kg m**-2":
                     raise ValueError("Unexpected grid or precipitation unit")
                 run = timestamp(g, "dataDate", "dataTime")

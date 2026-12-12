@@ -3,7 +3,8 @@
 # repository only a few times a day. See .github/workflows/tick.yml (it starts the next runner when this one ends).
 #   every minute      the Telegram bot of the watched streams (tools/watch.mjs)
 #   every 10 minutes  IMS rain gauges and stations, radar sums corrected by them, "rain that fell" per flood point
-#   every hour        the forecast files (tools/wx_cache.mjs), a little of the radar archive
+#   every hour        the forecast files (tools/wx_cache.mjs), a little of the radar archive, and the newest IMS
+#                     COSMO-IL run (tools/cosmo_fetch.py, only when the IMS_USER / IMS_PASS secrets are set)
 set -u
 END=$((SECONDS + ${TICK_SECONDS:-19200}))
 REPO="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
@@ -41,7 +42,11 @@ while [ $SECONDS -lt $END ]; do
   fi
   if [ $((n % 60)) -eq 5 ]; then
     branch_get wx-data wx
-    timeout 900 node tools/wx_cache.mjs wx && branch_put wx-data wx "Forecast files" || true
+    timeout 900 node tools/wx_cache.mjs wx; ok=$?
+    if [ -n "${IMS_USER:-}" ] && [ -n "${IMS_PASS:-}" ]; then
+      timeout 600 python3 tools/cosmo_fetch.py wx/cosmo.json && ok=0
+    fi
+    [ $ok -eq 0 ] && { branch_put wx-data wx "Forecast files" || true; }
     rm -rf wx
   fi
   n=$((n + 1))

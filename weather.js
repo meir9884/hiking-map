@@ -1405,7 +1405,10 @@
   function loadCosmo() {
     if (!cosmoP || Date.now() - cosmoLoadedAt > 5 * 60e3) {
       cosmoLoadedAt = Date.now();
-      cosmoP = getJSON("cosmo.json?t=" + Math.floor(cosmoLoadedAt / 300e3)).then(m => {
+      // the runner keeps the newest IMS run on wx-data (tools/cosmo_fetch.py); the copy beside the page is the fallback
+      const tk = Math.floor(cosmoLoadedAt / 300e3);
+      cosmoP = getJSON("https://raw.githubusercontent.com/meir9884/hiking-map/wx-data/cosmo.json?t=" + tk)
+        .catch(() => getJSON("cosmo.json?t=" + tk)).then(m => {
         const run = m.run * 1000, slots = m.windows, n = m.nx * m.ny;
         if (m.schema !== 1 || m.model !== "COSMO-IL" || m.stepHours !== 3 || m.unit !== .1 ||
             !Number.isFinite(run) || !Number.isInteger(slots) || slots < 1 || slots > 32 ||
