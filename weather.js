@@ -55,6 +55,18 @@
   @media (max-width: 450px) { .wxp .hist-dates { grid-template-columns: minmax(0,1fr); } }
   .wxp .tabs { margin: 0 16px 10px; }
   .wxp .ctl { display: flex; align-items: center; gap: 8px; margin: 2px 0 8px; }
+  .wxp .hist-anim { position: static; margin: 8px 0 4px; padding: 8px 10px 6px; border-radius: 14px; background: rgba(17,24,39,.045); box-shadow: none; height: auto; }
+  .wxp .hist-anim input[type=range] { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 20px; margin: 2px 0 0; background: transparent; direction: ltr; }
+  .wxp .hist-anim input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 99px; background: rgba(17,24,39,.14); }
+  .wxp .hist-anim input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 8px; height: 18px; margin-top: -7px; border-radius: 4px; background: var(--water); border: 1.5px solid #fff; box-shadow: 0 1px 3px rgba(17,24,39,.25); }
+  .wxp .hist-anim .ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); direction: ltr; }
+  .wxp .hist-anim .r1 { display: flex; align-items: center; gap: 10px; }
+  .wxp .hist-anim .rnd { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--water); color: #fff; cursor: pointer; }
+  .wxp .hist-anim .rnd svg { width: 12px; height: 12px; }
+  .wxp .hist-anim .tt b { font-size: 13.5px; font-weight: 600; }
+  .wxp .hist-anim input[type=range]:disabled { opacity: .4; }
+  .wxp .hist-anim .tt { display: flex; flex-direction: column; min-width: 0; }
+  .wxp .hist-anim .tt small { color: var(--muted); font-size: 12px; }
   .wxp .flow-note { margin-top: 10px; padding: 9px 11px; border-radius: 12px; background: rgba(255,255,255,.08); font-size: 12.5px; line-height: 1.55; opacity: .92; }
   .wxp .flow-note > div + div { margin-top: 4px; }
   .wxp .ctl input[type=range] { flex: 1; min-width: 0; accent-color: var(--water); }
@@ -972,6 +984,70 @@
   }
   const pxLatLon = (F, i) => { const [[w0, n0], [e0], , [, s0]] = F.corners, x = i % F.w, y = Math.floor(i / F.w); return [latOf(mercY(n0) - (y + 0.5) / F.h * (mercY(n0) - mercY(s0))), w0 + (x + 0.5) / F.w * (e0 - w0)]; };
 
+  // play the chosen window: the rain hour by hour (day by day / month by month for long windows) moving on the map.
+  // The slider runs left to right like every time slider here; its last stop is the total of the window.
+  let histTimer = null;
+  function histAnim(H, tok) {
+    clearInterval(histTimer); histTimer = null;
+    const base = (H.rows || []).filter(r => r.v);
+    const radarDays = H.src === "radar" && H.F.kind === "r" && base.length && !base[0].hour && !base[0].month && base.length <= 7;
+    if (base.length < 2 && !radarDays) return null;
+    let frames = radarDays ? null : base, i = -1;
+    const live = () => tok === S.tok && S.tab === "hist" && S.open;
+    const btn = h("button", { class: "rnd", type: "button", "aria-label": "הפעלה" });
+    const lbl = h("small", {}, "סך הכול לחלון שבחרת · הזיזו כדי לראות את הגשם זז");
+    const rng = h("input", { type: "range", min: "0", max: "1", value: "1", "aria-label": "זמן בתוך החלון", disabled: radarDays ? "" : null });
+    const ends = h("div", { class: "ends" }, h("span", {}), h("span", {}, "סך הכול"));
+    const scaleOf = r => r.month ? SCALES.mid : SCALES.short;
+    const tLbl = r => r.hour ? `${dayLbl(ilDate(r.d))} ${timeLbl(r.d)}–${timeLbl(r.d + 3600e3)}` : r.month ? r.d.slice(5, 7) + "/" + r.d.slice(0, 4) : dayLbl(r.d);
+    const legendTo = sc => { const l = $("wx-hlg"); if (l) l.replaceChildren(rainLegend(sc)); };
+    function show(k) {
+      if (!frames || !live()) return;
+      i = Math.max(0, Math.min(k, frames.length)); rng.value = String(i);
+      if (i === frames.length) { showField(H.F, H.vals, H.scale); legendTo(H.scale); lbl.textContent = "סך הכול לחלון שבחרת"; return; }
+      const r = frames[i];
+      showField(H.F, r.v, scaleOf(r)); legendTo(scaleOf(r));
+      lbl.textContent = `${tLbl(r)} · ${r.hour ? "גשם באותה שעה" : r.month ? "גשם באותו חודש" : "גשם באותו יום"}${r.part ? " (חלקי)" : ""}`;
+    }
+    function setup() {
+      rng.max = String(frames.length); rng.value = String(frames.length); rng.disabled = false;
+      ends.firstChild.textContent = frames.length ? (frames[0].hour ? tLbl(frames[0]).replace(/–.*/, "") : tLbl(frames[0])) : "";
+    }
+    function play(on) {
+      clearInterval(histTimer); histTimer = null;
+      btn.innerHTML = on ? PAUSE : PLAY; btn.setAttribute("aria-label", on ? "עצירה" : "הפעלה");
+      if (!on || !frames) return;
+      if (i < 0 || i >= frames.length) show(0);
+      histTimer = setInterval(() => { if (!live() || !rng.isConnected) return play(false); if (i + 1 > frames.length) return play(false); show(i + 1); if (i === frames.length) play(false); }, frames.length > 48 ? 260 : 600);
+    }
+    // a week or less from the radar archive: the hours themselves, loaded once, only when asked for
+    let loading = null;
+    async function hours() {
+      if (frames) return;
+      loading ||= (async () => {
+        lbl.textContent = "טוען את שעות המכ״ם…";
+        const ix = await rdIndex(), days = new Set(base.map(r => r.d)), partial = new Set(ix.partial || []);
+        const names = ix.hours.filter(n => days.has(`${n.slice(0, 4)}-${n.slice(4, 6)}-${n.slice(6, 8)}`));
+        const out = await Promise.all(names.map(async n => { try { return { d: ilTime(`${n.slice(0, 4)}-${n.slice(4, 6)}-${n.slice(6, 8)}`, `${n.slice(8, 10)}:00`), hour: true, part: partial.has(n), v: await rdFile(`h/${n}.png`, ix.units.h, ix.updated) }; } catch { return null; } }));
+        const got = out.filter(r => r && r.v && r.v.length === H.F.w * H.F.h);
+        // days the hourly archive no longer holds stay as one frame each, in their place in time
+        const hourDays = new Set(got.map(r => ilDate(r.d)));
+        const mixed = [...base.filter(r => !hourDays.has(r.d)).map(r => ({ ...r, t: ilTime(r.d) })), ...got.map(r => ({ ...r, t: r.d }))].sort((a, b) => a.t - b.t);
+        frames = got.length >= 2 ? mixed : base;
+        if (!live()) return;
+        setup(); lbl.textContent = frames === base ? "לימים האלה אין פירוט שעתי: יום אחרי יום" : "סך הכול לחלון שבחרת";
+      })().catch(() => { frames = base; if (live()) { setup(); lbl.textContent = "יום אחרי יום"; } });
+      return loading;
+    }
+    btn.innerHTML = PLAY;
+    btn.onclick = async () => { if (histTimer) return play(false); await hours(); play(true); };
+    rng.oninput = async e => { play(false); await hours(); show(+e.target.value); };
+    if (frames) setup(); else hours();
+    // the last hours move better in the live radar's 10-minute pictures
+    const fine = H.src === "radar" && ["1h", "3h", "24h"].includes(H.period)
+      ? h("button", { class: "hist-back", type: "button", style: "margin-top:4px", onclick: () => { play(false); open("radar"); setTimeout(() => radarRange("day"), 0); } }, "תנועה כל 10 דקות במכ״ם ←") : null;
+    return h("div", { class: "hist-anim" }, h("div", { class: "r1" }, btn, h("div", { class: "tt" }, h("b", {}, "הגשם בתוך החלון"), lbl)), rng, ends, fine);
+  }
   async function renderHist(body) {
     const H = S.hist; H.src ||= "radar";
     body.append(h("div", { class: "seg", style: "margin:0 0 6px" }, ...SOURCES.map(([v, t]) => h("button", { type: "button", "aria-pressed": String(H.src === v), onclick: () => { radarJumpBack = null; radarJumpDay = null; H.src = v; render(); } }, t))));
@@ -1016,11 +1092,12 @@
     const cmax = Math.max(1, cities[0][3]);
     box.replaceChildren(
       h("div", { class: "empty", style: "padding:2px 0 0;font-size:12px" }, H.info),
+      histAnim(H, tok),
       h("div", { class: "stat hist-national" },
         h("div", {}, h("small", {}, "ממוצע בכל הארץ"), h("b", {}, mm(avg), h("small", {}, " מ״מ"))),
         h("div", { style: "cursor:pointer", onclick: () => mxP && pick({ lat: mxP[0], lng: mxP[1] }, true) }, h("small", {}, "הכי גשום"), h("b", {}, mm(mx), h("small", {}, " מ״מ")), h("small", {}, mxP ? "ליד " + nearCity(mxP[0], mxP[1]) : ""))),
       S.pt ? h("div", { id: "wx-pt" }) : h("div", { class: "an", id: "wx-pt" }, "לחצו על נקודה במפה כדי לראות כמה גשם ירד בה, יום אחרי יום."),
-      rainLegend(H.scale),
+      h("div", { id: "wx-hlg" }, rainLegend(H.scale)),
       h("div", { class: "hist-national", id: "wx-stn" }),
       h("div", { class: "hist-national", id: "wx-fell" }),
       h("h4", { class: "hist-national" }, "ביישובים"),
