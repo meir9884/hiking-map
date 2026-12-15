@@ -1,0 +1,25 @@
+name: COSMO now
+# The runner (tick.yml) fetches COSMO-IL every hour; this starts one fetch at once (for a first check, or after a change).
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: cosmo
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q eccodes numpy
+      - name: Fetch the newest run into wx-data
+        env:
+          IMS_USER: ${{ secrets.IMS_USER }}
+          IMS_PASS: ${{ secrets.IMS_PASS }}
+        run: |
+          git fetch -q --depth=1 origin wx-data
+          git worktree add -q wx FETCH_HEAD
+          python3 tools/cosmo_fetch.py wx/cosmo.json
+          cd wx
+          git config user.name "runner-bot"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add cosmo.json
+          git diff --cached --quiet || { git commit -q -m "COSMO-IL run" && git push -q origin HEAD:wx-data; }
