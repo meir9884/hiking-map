@@ -10,7 +10,7 @@ every GRIB file whose name says total precipitation (TOT_PREC / tp) is grouped b
 the newest run with at least 24 hours of forecast is converted by cosmo_export.export (three-hour bins, 0.1 mm).
 OUT.json is replaced only by a newer, complete run. Exit 0: written or already current; 1: nothing usable.
 """
-import base64, bz2, calendar, gzip, json, os, re, sys, tempfile, time, urllib.parse, urllib.request
+import base64, bz2, calendar, gzip, json, os, re, subprocess, sys, tempfile, time, urllib.parse
 from pathlib import Path
 
 BASE = "https://data.israel-meteo-service.org/ims/"
@@ -21,24 +21,27 @@ RUN = re.compile(r"(20\d{2})(\d{2})(\d{2})_?(\d{2})")       # YYYYMMDDHH (minute
 
 
 def opener():
+    """A netrc file for curl (the server is IIS and takes NTLM only; urllib has no NTLM). Kept out of argv and logs."""
     user, pw = os.environ.get("IMS_USER", ""), os.environ.get("IMS_PASS", "")
     if not user or not pw:
         sys.exit("cosmo: IMS_USER / IMS_PASS are not set; nothing to do")
-    # the server (IIS) offers Negotiate / NTLM and, alongside, Basic: send Basic at once, over https only
-    o = urllib.request.build_opener()
-    o.addheaders = [("User-Agent", "hiking-map-cosmo/1"), ("Authorization", "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode())]
-    return o
+    fd, path = tempfile.mkstemp(prefix="ims-netrc-")
+    os.chmod(path, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(f"machine {urllib.parse.urlparse(BASE).hostname}\nlogin {user}\npassword {pw}\n")
+    import atexit; atexit.register(lambda: os.path.exists(path) and os.unlink(path))
+    return path
 
 
-def get(o, url, limit=None, timeout=60):
-    try:
-        with o.open(url, timeout=timeout) as r:
-            return r.read(limit) if limit else r.read()
-    except urllib.error.HTTPError as e:
-        hint = " (IMS allows listed addresses only: send them the runner's IP)" if e.code == 403 else ""
-        if e.code == 401:   # which login schemes the server offers (names only)
-            hint = " (login refused; the server offers: " + ", ".join(v.split()[0] for v in e.headers.get_all("WWW-Authenticate") or []) + ")"
-        raise RuntimeError(f"HTTP {e.code} for {url.replace(BASE, '…/')}{hint}") from None
+def get(netrc, url, limit=None, timeout=60):
+    r = subprocess.run(["curl", "-sS", "--ntlm", "--netrc-file", netrc, "-A", "hiking-map-cosmo/1", "-m", str(timeout),
+                        "-w", "\n%{http_code}", url], capture_output=True)
+    body, _, code = r.stdout.rpartition(b"\n")
+    code = int(code or 0)
+    if r.returncode or code != 200:
+        hint = " (IMS allows listed addresses only: send them the runner's IP)" if code == 403 else " (login refused)" if code == 401 else ""
+        raise RuntimeError(f"HTTP {code or r.stderr.decode(errors='replace')[:120]} for {url.replace(BASE, '…/')}{hint}")
+    return body[:limit] if limit else body
 
 
 def listing(o, url):
