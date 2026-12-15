@@ -24,10 +24,9 @@ def opener():
     user, pw = os.environ.get("IMS_USER", ""), os.environ.get("IMS_PASS", "")
     if not user or not pw:
         sys.exit("cosmo: IMS_USER / IMS_PASS are not set; nothing to do")
-    pm = urllib.request.HTTPPasswordMgrWithDefaultRealm()
-    pm.add_password(None, BASE, user, pw)
-    o = urllib.request.build_opener(urllib.request.HTTPBasicAuthHandler(pm), urllib.request.HTTPDigestAuthHandler(pm))
-    o.addheaders = [("User-Agent", "hiking-map-cosmo/1")]
+    # the server (IIS) offers Negotiate / NTLM and, alongside, Basic: send Basic at once, over https only
+    o = urllib.request.build_opener()
+    o.addheaders = [("User-Agent", "hiking-map-cosmo/1"), ("Authorization", "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode())]
     return o
 
 
@@ -37,6 +36,8 @@ def get(o, url, limit=None, timeout=60):
             return r.read(limit) if limit else r.read()
     except urllib.error.HTTPError as e:
         hint = " (IMS allows listed addresses only: send them the runner's IP)" if e.code == 403 else ""
+        if e.code == 401:   # which login schemes the server offers (names only)
+            hint = " (login refused; the server offers: " + ", ".join(v.split()[0] for v in e.headers.get_all("WWW-Authenticate") or []) + ")"
         raise RuntimeError(f"HTTP {e.code} for {url.replace(BASE, '…/')}{hint}") from None
 
 
