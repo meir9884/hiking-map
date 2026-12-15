@@ -1004,9 +1004,9 @@
     function show(k) {
       if (!frames || !live()) return;
       i = Math.max(0, Math.min(k, frames.length)); rng.value = String(i);
-      if (i === frames.length) { showField(H.F, H.vals, H.scale); legendTo(H.scale); lbl.textContent = "סך הכול לחלון שבחרת"; return; }
+      if (i === frames.length) { showField(H.F, H.vals, H.scale); legendTo(H.scale); lbl.textContent = "סך הכול לחלון שבחרת"; stFrame(null); return; }
       const r = frames[i];
-      showField(H.F, r.v, scaleOf(r)); legendTo(scaleOf(r));
+      showField(H.F, r.v, scaleOf(r)); legendTo(scaleOf(r)); stFrame(r);
       lbl.textContent = `${tLbl(r)} · ${r.hour ? "גשם באותה שעה" : r.month ? "גשם באותו חודש" : "גשם באותו יום"}${r.part ? " (חלקי)" : ""}`;
     }
     function setup() {
@@ -1915,6 +1915,32 @@
     map.addLayer({ id: "wx-st", type: "symbol", source: "wx-st",
       layout: { "text-field": ["get", "lbl"], "text-font": ["Noto Sans Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 7, 11, 11, 13.5], "text-padding": 4, "symbol-sort-key": ["get", "k"] },
       paint: { "text-color": ["get", "c"], "text-halo-color": "rgba(255,255,255,.95)", "text-halo-width": 2.4 } });
+  }
+  // the stations' rain in one frame of the slider in "גשם שירד": an hour (10-minute files g/DAY.json), a day or a month
+  // (g/days.json). A station shows only when its readings cover the frame; r = null puts the window's total back.
+  const stDayFiles = new Map();
+  let stFrameRev = 0;
+  async function stFrame(r) {
+    const rev = ++stFrameRev;
+    if (!r) return stSync();
+    try {
+      const j = await stLoad(), out = new Map();
+      if (r.hour) {
+        const day = ilDate(r.d), k0 = Math.round((r.d - ilTime(day)) / 600e3);
+        if (!stDayFiles.has(day)) stDayFiles.set(day, getJSON(RD + `g/${day}.json?t=` + Math.floor(Date.now() / 600e3)).catch(() => { stDayFiles.delete(day); return {}; }));
+        const G = await stDayFiles.get(day);
+        for (const [id, a] of Object.entries(G)) { const xs = (a || []).slice(k0, k0 + 6).filter(x => x != null); if (xs.length >= 5) out.set(id, xs.reduce((p, x) => p + x, 0)); }
+      } else {
+        stDays ??= getJSON(RD + "g/days.json?t=" + Math.floor(Date.now() / 600e3)).catch(() => { stDays = null; return {}; });
+        const D = await stDays, days = r.month ? Object.keys(D).filter(d => d.startsWith(r.d.slice(0, 7))) : [r.d];
+        const want = r.month ? new Date(Date.UTC(+r.d.slice(0, 4), +r.d.slice(5, 7), 0)).getUTCDate() * 144 : 144;
+        const sum = new Map(), cnt = new Map();
+        for (const d of days) for (const [id, [v, n]] of Object.entries(D[d] || {})) { sum.set(id, (sum.get(id) || 0) + v); cnt.set(id, (cnt.get(id) || 0) + n); }
+        for (const [id, n] of cnt) if (n >= want * (r.part ? 0.3 : 0.9)) out.set(id, sum.get(id));
+      }
+      if (rev !== stFrameRev || !(S.open && S.tab === "hist")) return;
+      stDraw(j, s => out.get(s.id) >= 0.1 ? [mm(out.get(s.id)) + " מ״מ", "#0b3d91", -out.get(s.id)] : null);
+    } catch (e) { console.warn(e); }
   }
   const stGone = () => { if (map.getLayer("wx-st")) map.removeLayer("wx-st"); if (map.getSource("wx-st")) map.removeSource("wx-st"); };
   // the stations on the map: the measured rain of the period while "גשם שירד" is up, otherwise (the layer switch) what they read now
