@@ -1,0 +1,21 @@
+name: COSMO login check
+# prints HTTP codes only (no login details) for a few ways of signing in to the IMS data server
+on:
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          IMS_USER: ${{ secrets.IMS_USER }}
+          IMS_PASS: ${{ secrets.IMS_PASS }}
+        run: |
+          umask 077; printf 'machine data.israel-meteo-service.org\nlogin %s\npassword %s\n' "$IMS_USER" "$IMS_PASS" > n
+          echo "user length ${#IMS_USER}, pass length ${#IMS_PASS}, user has space/newline: $([[ "$IMS_USER$IMS_PASS" =~ [[:space:]] ]] && echo yes || echo no)"
+          for u in https://data.israel-meteo-service.org/ims https://data.israel-meteo-service.org/ims/ https://data.israel-meteo-service.org/ims/IMS_COSMO/; do
+            for a in --ntlm --anyauth --basic --negotiate; do
+              echo "$a $u -> $(curl -s -o /dev/null -w '%{http_code}' $a --netrc-file n -m 30 "$u")"
+            done
+          done
+          echo "no login -> $(curl -s -o /dev/null -w '%{http_code}' -m 30 https://data.israel-meteo-service.org/ims/)"
+          rm -f n
