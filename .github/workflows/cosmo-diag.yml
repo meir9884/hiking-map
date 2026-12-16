@@ -1,5 +1,6 @@
 name: COSMO login check
-# prints HTTP codes only (no login details) for a few ways of signing in to the IMS data server
+# prints HTTP codes only (no login details): the saved password as is, and with its runs
+# (letters / digits / symbols) in reverse order, as right-to-left copying can swap them
 on:
   workflow_dispatch:
 jobs:
@@ -9,13 +10,19 @@ jobs:
       - env:
           IMS_USER: ${{ secrets.IMS_USER }}
           IMS_PASS: ${{ secrets.IMS_PASS }}
+        shell: python
         run: |
-          umask 077; printf 'machine data.israel-meteo-service.org\nlogin %s\npassword %s\n' "$IMS_USER" "$IMS_PASS" > n
-          echo "user length ${#IMS_USER}, pass length ${#IMS_PASS}, user has space/newline: $([[ "$IMS_USER$IMS_PASS" =~ [[:space:]] ]] && echo yes || echo no)"
-          for u in https://data.israel-meteo-service.org/ims https://data.israel-meteo-service.org/ims/ https://data.israel-meteo-service.org/ims/IMS_COSMO/; do
-            for a in --ntlm --anyauth --basic --negotiate; do
-              echo "$a $u -> $(curl -s -o /dev/null -w '%{http_code}' $a --netrc-file n -m 30 "$u")"
-            done
-          done
-          echo "no login -> $(curl -s -o /dev/null -w '%{http_code}' -m 30 https://data.israel-meteo-service.org/ims/)"
-          rm -f n
+          import os, re, subprocess, tempfile
+          u, p = os.environ["IMS_USER"], os.environ["IMS_PASS"]
+          runs = re.findall(r"[A-Za-z]+|[0-9]+|[^A-Za-z0-9]+", p)
+          tries = {"as saved": p, "runs reversed": "".join(reversed(runs))}
+          print("runs in password:", len(runs))
+          url = "https://data.israel-meteo-service.org/ims/"
+          for name, pw in tries.items():
+              for auth in ("--ntlm", "--basic"):
+                  with tempfile.NamedTemporaryFile("w", delete=False) as f:
+                      f.write(f"machine data.israel-meteo-service.org\nlogin {u}\npassword {pw}\n")
+                  os.chmod(f.name, 0o600)
+                  code = subprocess.run(["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", auth, "--netrc-file", f.name, "-m", "30", url], capture_output=True, text=True).stdout
+                  os.remove(f.name)
+                  print(f"{name} {auth} -> {code}")
