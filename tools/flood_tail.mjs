@@ -1,5 +1,5 @@
 // ---------- flood reaches: sections of each stream with the area that drains into them ----------
-// usage: node flood.mjs <tilesDir> <streams.js> <outDir> <wxgrid.json>
+// usage: cat tools/watersheds.mjs tools/flood_tail.mjs > tools/_f.mjs; node tools/_f.mjs <tilesDir or data/dir> data/streams.js <outDir> data/wxgrid.json
 {
 const G = JSON.parse(fs.readFileSync(process.argv[5], "utf8"));
 const gpos = new Map(G.idx.map((k, n) => [k, n]));
@@ -33,7 +33,16 @@ for (const s of S) {
   for (let k = 0; k < cands.length; k += Math.max(1, Math.floor(cands.length / 300))) {
     const p = []; let c = cands[k], g = 0;
     while (c >= 0 && g++ < 100000) { p.push(c); if (c === s.outlet || acc[c] >= s.upKm2 * 0.98 || rec[c] < 0) break; c = rec[c]; }
-    if (acc[p[p.length - 1]] >= s.upKm2 * 0.9 && p.length > 3 && (!path || p.length > path.length)) path = p;
+    const end = acc[p[p.length - 1]];   // a path that jumps onto a bigger channel is not this stream's
+    if (end >= s.upKm2 * 0.9 && end <= s.upKm2 * 1.02 && p.length > 3 && (!path || p.length > path.length)) path = p;
+  }
+  if (!path) {   // none of the drawn cells drains through the outlet: walk up from the outlet along the strongest channel, as far as the stream is long
+    const p = [s.outlet]; let len = 0;
+    for (let c = s.outlet; len < s.km;) {
+      let b = -1; for (let k = 0; k < 8; k++) { const n = c + DY[k] * W + DX[k]; if (n >= 0 && n < N && rec[n] === c && lab[n] === s.id && (b < 0 || acc[n] > acc[b])) b = n; }
+      if (b < 0) break; p.push(b); len += stepKm(b); c = b;
+    }
+    if (p.length > 3) path = p.reverse();
   }
   if (!path) continue;
   const total = path.reduce((a, c) => a + stepKm(c), 0) * 1.1;
