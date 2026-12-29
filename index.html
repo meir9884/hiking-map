@@ -507,7 +507,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
   <button type="button" data-t="up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-3.5-4.2-6-7.3-6-10.5a6 6 0 0 1 12 0c0 3.200-2.500 6.300-6 10.500z" opacity=".55"/><path d="M12 13V5M9 8l3-3 3 3"/></svg>אגן מעל נקודה</button>
   <button type="button" data-t="govmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>המפה הממשלתית (GovMap) כאן</button>
   <button type="button" id="intro-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.600 9.300a2.500 2.500 0 1 1 3.600 2.300c-.800.500-1.200 1-1.200 1.900M12 17h.01"/></svg>מה אפשר לעשות כאן</button>
-  <div class="ver">גרסה 110</div>
+  <div class="ver">גרסה 111</div>
 </div>
 
 <div class="layers glass" id="layers" role="dialog" aria-label="שכבות">
@@ -572,7 +572,7 @@ body.routing .hint { bottom: calc(var(--rp-h, 0px) + 8px); }
     <button class="more" id="off-del" hidden>מחיקת אזורים שמורים</button>
   </section>
     <div class="credits" id="credits"><b>מקורות המפה והנתונים</b><span id="credits-txt"></span></div>
-    <div class="ver">גרסה 110</div>
+    <div class="ver">גרסה 111</div>
 </div>
 
 <aside class="card glass" id="card" aria-live="polite">
@@ -1351,7 +1351,7 @@ function hebDate(d = new Date()) {
     return `יום ${DAYS[d.getDay()]} · ${heNum(day)} ב${parts.month} ${heNum(year % 1000)} · ${hm}`;
   } catch { return ""; }
 }
-let lastWx = null, focusBB = null;
+let lastWx = null, focusBB = null, hoursP = null;   // hoursP: the hours of the opened day, maybe still loading
 // the date in the share pictures: a small outlined pill, bolder than the text around it
 function datePill(ctx, t, x, yBase, FONT) {
   ctx.save(); ctx.font = `600 25px ${FONT}`; ctx.direction = "rtl"; ctx.textAlign = "left";
@@ -1367,6 +1367,7 @@ function svgImg(svg) {
 async function shareImage() {
   const W = 1080, MH = 760, PAD = 64, FONT = '"Heebo", system-ui, sans-serif';
   await document.fonts?.ready;
+  await Promise.race([hoursP, new Promise(r => setTimeout(r, 2500))]).catch(() => {});
   const cur0 = current, pointSel = !!(cur0?.nav && cur0?.ll);
   // the map area the user sees: above the bottom sheets on a phone, left of the card on a wide screen
   const vis = () => {
@@ -1410,6 +1411,8 @@ async function shareImage() {
   const items = (cur.list || []).slice(0, wx ? 4 : 6);
   const icons = {};
   if (wx) for (const d of wx.days) { const k = smartWx(d).i; if (!(k in icons)) icons[k] = await svgImg(WXI[k] || ""); }
+  const open = wx?.open || null, openI = open ? wx.days.findIndex(d => d.t === open.date) : -1;
+  if (open) for (const x of open.slots) if (!(x.i in icons)) icons[x.i] = await svgImg(WXI[x.i] || "");
   const draw = (ctx, real) => {   // one pass to measure, one to draw
     let y = MH + 24;
     const setF = (sz, w) => ctx.font = `${w} ${sz}px ${FONT}`;
@@ -1451,8 +1454,8 @@ async function shareImage() {
       y += 14;
       if (real && when) datePill(ctx, when, PAD, y + 30, FONT);   // the date belongs to the forecast
       line("תחזית ל-7 ימים", 30, "#1d1d1f", 700);
-      const d0 = wx.days[0];
-      if (d0.sunrise && d0.sunset) line(`זריחה ${d0.sunrise.slice(11, 16)} · שקיעה ${d0.sunset.slice(11, 16)} · רוח עד ${Math.round(d0.wind)} קמ״ש`, 26, "#6b6b70", 400);
+      const d0 = wx.days[Math.max(0, openI)];
+      if (d0.sunrise && d0.sunset) line(`${openI > 0 ? dayName(d0.t, openI) + ": " : ""}זריחה ${d0.sunrise.slice(11, 16)} · שקיעה ${d0.sunset.slice(11, 16)} · רוח עד ${Math.round(d0.wind)} קמ״ש`, 26, "#6b6b70", 400);
       for (const al of wx.alerts) {   // measure, tint the box, then write the text on it
         y += 8; const top = y, was = real; real = false; wrap(al, 26, "", 500, W - 2 * PAD - 40); real = was; const h = y - top;
         if (real) { y = top; ctx.fillStyle = "rgba(245,158,11,.16)"; ctx.fillRect(PAD, top - 4, W - 2 * PAD, h + 14); ctx.fillStyle = "#f59e0b"; ctx.fillRect(R - 6, top - 4, 6, h + 14);
@@ -1460,11 +1463,13 @@ async function shareImage() {
         y += 10;
       }
       y += 10;
+      const hoursH = open ? (open.sum ? 46 : 0) + (open.wet ? 268 : 156) : 0;
       wx.days.forEach((d, i) => {
         const rowH = 66, mid = y + rowH / 2, w = smartWx(d);
         if (real) {
-          if (i % 2 === 0) { ctx.fillStyle = "rgba(0,0,0,.025)"; ctx.fillRect(PAD - 10, y, W - 2 * PAD + 20, rowH); }
-          setF(30, i === 0 ? 700 : 500); ctx.fillStyle = "#1d1d1f"; ctx.fillText(dayName(d.t, i), R, mid + 10);
+          if (i === openI) { ctx.fillStyle = "#eaf2fc"; ctx.beginPath(); ctx.roundRect(PAD - 20, y, W - 2 * PAD + 40, rowH + hoursH, 22); ctx.fill(); }   // the opened day, its hours inside
+          else if (i % 2 === 0) { ctx.fillStyle = "rgba(0,0,0,.025)"; ctx.fillRect(PAD - 10, y, W - 2 * PAD + 20, rowH); }
+          setF(30, i === 0 || i === openI ? 700 : 500); ctx.fillStyle = i === openI ? "#0b6bcb" : "#1d1d1f"; ctx.fillText(dayName(d.t, i), R, mid + 10);
           const im = icons[w.i]; if (im) ctx.drawImage(im, R - 210, mid - 26, 52, 52);
           setF(26, 400); ctx.fillStyle = "#55555c"; let wt = w.t; while (ctx.measureText(wt).width > 300 && wt.length > 4) wt = wt.slice(0, -2); ctx.fillText(wt === w.t ? wt : wt + "…", R - 236, mid + 9);
           ctx.textAlign = "left";
@@ -1478,8 +1483,30 @@ async function shareImage() {
           ctx.textAlign = "right";
         }
         y += rowH;
+        if (i !== openI) return;
+        if (real) {
+          let hy = y + 4;
+          if (open.sum) { let sz = 27; setF(sz, 600); while (ctx.measureText(open.sum).width > W - 2 * PAD && sz > 18) setF(--sz, 600); ctx.fillStyle = "#0b4a8a"; ctx.fillText(open.sum, R, hy + 26); hy += 46; }
+          const cw = (W - 2 * PAD) / open.slots.length;
+          ctx.textAlign = "center";
+          open.slots.forEach((x, n) => {
+            const cx = R - cw * (n + 0.5);
+            setF(25, 500); ctx.fillStyle = "#6b6b70"; ctx.fillText(x.h, cx, hy + 26);
+            const im = icons[x.i]; if (im) ctx.drawImage(im, cx - 30, hy + 36, 60, 60);
+            ctx.direction = "ltr"; setF(30, 700); ctx.fillStyle = "#1d1d1f"; ctx.fillText(x.t + "°", cx + 4, hy + 130);
+            if (open.wet && x.mm >= 0.1) {
+              const bh = Math.max(4, Math.round(38 * x.mm / open.top));
+              ctx.fillStyle = rainLv(x.pk)[2]; ctx.beginPath(); ctx.roundRect(cx - 24, hy + 184 - bh, 48, bh, 4); ctx.fill();
+              setF(23, 600); ctx.fillStyle = "#0b5cad"; ctx.fillText(mmTxt(x.mm), cx, hy + 212);
+            }
+            ctx.direction = "rtl";
+          });
+          ctx.textAlign = "right";
+          if (open.wet) { setF(21, 400); ctx.fillStyle = "#6b6b70"; ctx.fillText("הטמפרטורה והגשם (מ״מ) לכל 3 שעות", R, hy + 246); }
+        }
+        y += hoursH + 8;
       });
-      y += 10; line("משולב מ-5 מודלים (Open-Meteo) והשירות המטאורולוגי. בדקו התרעות רשמיות לפני יציאה.", 22, "#8a8a90", 400);
+      y += 10; line(`משולב מ-${MODELS.length} מודלים (Open-Meteo) והשירות המטאורולוגי. בדקו התרעות רשמיות לפני יציאה.`, 22, "#8a8a90", 400);
     }
     y += 40;
     if (real) {
@@ -1530,17 +1557,19 @@ function shareText() {
   if (cur.meta && !(cur.nav && cur.meta.startsWith("ITM"))) lines.push(cur.meta);
   if (cur.nav && cur.ll) { const [x, y] = toITM.forward([cur.ll.lng, cur.ll.lat]); lines.push(`ITM ${Math.round(x)} / ${Math.round(y)} · ${cur.ll.lat.toFixed(5)}, ${cur.ll.lng.toFixed(5)}`, `Waze: ${wazeUrl(cur.ll)}`); }
   if (!$("p-wx").hidden && lastWx && lastWx.ll === cur.ll) {
-    const d = lastWx.days[0], w = smartWx(d);
-    lines.push(`היום: ${w.t}, ${Math.round(d.tmax)}°/${Math.round(d.tmin)}°${d.chance >= 5 ? `, גשם ${d.chance}%` : ""}`, ...lastWx.alerts);
+    const o = lastWx.open, i = Math.max(0, o ? lastWx.days.findIndex(x => x.t === o.date) : 0), d = lastWx.days[i], w = smartWx(d);
+    lines.push(`${dayName(d.t, i)}${i ? ` (${+d.t.slice(8)}.${+d.t.slice(5, 7)})` : ""}: ${w.t}, ${Math.round(d.tmax)}°/${Math.round(d.tmin)}°${d.chance >= 5 ? `, גשם ${d.chance}%` : ""}`);
+    if (o) lines.push(...(o.sum ? [o.sum] : []), o.slots.filter(x => +x.h >= 6).map(x => `${x.h}:00 ${x.t}°`).join(" · "));
+    lines.push(...lastWx.alerts);
   }
   return lines.join("\n");
 }
 $("c-share").addEventListener("click", async e => {
   if (!current) return;
   const btn0 = e.currentTarget, btn = btn0.querySelector("span") || btn0, old = btn.textContent; btn.textContent = "מכין תמונה…"; btn0.disabled = true;
-  const url = location.href.split("?")[0], text = shareText(), title = current.name;
+  const url = location.href.split("?")[0], title = current.name; let text = "";
   try {
-    const blob = await shareImage();
+    const blob = await shareImage(); text = shareText();
     const file = blob && new File([blob], (current.name || "map").replace(/[\\/:*?"<>|]/g, "") + ".jpg", { type: "image/jpeg" });
     if (file && navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title, text: text + "\n" + url }); }
     else if (navigator.share) { await navigator.share({ title, text, url }); }
@@ -1844,6 +1873,7 @@ const rainLv = r => RAIN_LV.find(v => r >= v[0]);
 async function dayHours(li, date, ll) {
   const was = li.querySelector(".wx-hr");
   for (const o of li.parentNode.querySelectorAll(".wx-hr")) { o.parentNode.setAttribute("aria-expanded", "false"); o.remove(); }   // one day open at a time
+  const wxOf = lastWx; if (wxOf) wxOf.open = null;   // the opened day also goes into the share picture
   if (was) return;
   li.setAttribute("aria-expanded", "true");
   const box = el("div", "wx-hr", "טוען את השעות…"); li.append(box);
@@ -1868,6 +1898,7 @@ async function dayHours(li, date, ll) {
   for (let s = 0; s < 8; s++) {
     const a = i0 + s * 3, mm = P[s * 3] + P[s * 3 + 1] + P[s * 3 + 2], pk = Math.max(P[s * 3], P[s * 3 + 1], P[s * 3 + 2]);
     const k = pk >= 0.1 ? a + [0, 1, 2].find(j => P[s * 3 + j] === pk) : a + 1;      // the rainiest hour speaks for its three hours
+    slots.push({ h: String(s * 3).padStart(2, "0"), i: hourIcon(H.weather_code[k], H.is_day[k]), t: Math.round((H.temperature_2m[a] + H.temperature_2m[a + 1] + H.temperature_2m[a + 2]) / 3), mm, pk });
     const col = el("div"), bar = el("div", "bar");
     if (mm >= 0.1) { const b = el("i"); b.style.height = Math.max(3, Math.round(26 * mm / top)) + "px"; b.style.background = rainLv(pk)[2]; bar.append(b); }
     col.append(el("span", "", String(s * 3).padStart(2, "0")), wxIcon(hourIcon(H.weather_code[k], H.is_day[k])), el("span", "dg", Math.round((H.temperature_2m[a] + H.temperature_2m[a + 1] + H.temperature_2m[a + 2]) / 3) + "°"));
@@ -1875,6 +1906,7 @@ async function dayHours(li, date, ll) {
     grid.append(col);
   }
   box.replaceChildren(sm, grid);
+  if (wxOf) wxOf.open = { date, slots, top, wet: wet.length > 0, sum: sm.textContent.trim() };
   if (wet.length) {
     const lg = el("div", "lg"); lg.append("מ״מ בשלוש שעות ·");
     for (const [, t, c] of [...RAIN_LV].reverse()) { const sp = el("span"), i = el("i"); i.style.background = c; sp.append(i, t); lg.append(sp); }
@@ -1916,7 +1948,7 @@ function renderForecast(days, meta, imsLoc, ims, up) {
     const w = smartWx(x);
     li.append(el("span", "d", dayName(x.t, i)), wxIcon(w.i), el("span", "c", w.t), tt, (() => { const p = el("span", "p" + (x.chance >= 60 ? " hi" : "")); if (x.chance >= 5) { p.innerHTML = '<svg viewBox="0 0 9 11" fill="currentColor" aria-hidden="true"><path d="M4.5 0C6 2.4 8.5 4.6 8.5 7a4 4 0 0 1-8 0C.5 4.6 3 2.4 4.5 0z"/></svg>'; p.append(x.chance + "%"); p.title = "סיכוי לגשם"; } return p; })());
     li.setAttribute("role", "button"); li.setAttribute("aria-expanded", "false");
-    li.addEventListener("click", e => { if (!e.target.closest(".wx-hr") && llNow) dayHours(li, x.t, llNow); });
+    li.addEventListener("click", e => { if (!e.target.closest(".wx-hr") && llNow) hoursP = dayHours(li, x.t, llNow); });
     const im = imsBy.get(x.t);
     if (x.mm >= 0.3 || x.wet > 0 || im?.[1] >= 0.5) {
       const sub = el("div", "sub");
